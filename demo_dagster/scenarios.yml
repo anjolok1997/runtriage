@@ -1,0 +1,20 @@
+# Ground truth for the Dagster demo. "root" is where the problem starts, which is
+# not always the step that failed.
+- id: rate_limit
+  difficulty: easy
+  failing_step: raw_reviews
+  expected: {failure_type: rate_limited, root: raw_reviews}
+- id: expired_token
+  difficulty: easy
+  failing_step: raw_reviews
+  expected: {failure_type: auth_failed, root: raw_reviews}
+- id: renamed_field
+  difficulty: medium
+  failing_step: clean_reviews
+  expected: {failure_type: bad_payload, root: raw_reviews, field: review_text}
+  note: The API renamed review_text to body. The step that fails is one level downstream of the cause.
+- id: empty_response
+  difficulty: hard
+  failing_step: reviews_table
+  expected: {failure_type: empty_input, root: raw_reviews}
+  note: The API returned nothing and two steps succeeded before anything failed.

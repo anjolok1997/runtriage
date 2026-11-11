@@ -6,34 +6,34 @@ from pathlib import Path
 import pytest
 import yaml
 
-from dbtriage import rules
-from dbtriage.bench import prepare, run_dbt_build, run_scenario
-from dbtriage.collector import collect
-from dbtriage.guardrails import Budget
-from dbtriage.knowledge import build_index
-from dbtriage.models import FailureType
-from dbtriage.tools import Toolbox
+from runtriage import rules
+from runtriage.bench import prepare, run_dbt_build, run_scenario
+from runtriage.adapters.dbt import collect
+from runtriage.guardrails import Budget
+from runtriage.knowledge import build_index
+from runtriage.models import FailureType
+from runtriage.tools import Toolbox
 
 ROOT = Path(__file__).resolve().parent.parent
 pytestmark = pytest.mark.skipif(shutil.which("dbt") is None, reason="dbt not installed")
 
 
 def test_renamed_column_is_caught_by_rules():
-    r = run_scenario(ROOT / "demo", ROOT / "scenarios" / "01_renamed_column.yml")
+    r = run_scenario(ROOT / "demo_dbt", ROOT / "scenarios" / "01_renamed_column.yml")
     assert r["diagnosis"]["failure_type"] == "missing_column"
     assert r["diagnosis"]["model"] == "stg_orders"
     assert r["diagnosis"]["column"] == "customer_id"
 
 
 def test_broken_ref_parse_error_without_run_results():
-    r = run_scenario(ROOT / "demo", ROOT / "scenarios" / "06_broken_ref.yml")
+    r = run_scenario(ROOT / "demo_dbt", ROOT / "scenarios" / "06_broken_ref.yml")
     assert r["diagnosis"]["failure_type"] == "missing_relation"
 
 
 def test_tools_on_filter_change_scenario():
     scenario = yaml.safe_load((ROOT / "scenarios" / "05_filter_change.yml").read_text())
     with tempfile.TemporaryDirectory() as tmp:
-        project = prepare(ROOT / "demo", scenario, Path(tmp))
+        project = prepare(ROOT / "demo_dbt", scenario, Path(tmp))
         run_dbt_build(project)
         ctx = collect(project)
         [d] = rules.diagnose(ctx)

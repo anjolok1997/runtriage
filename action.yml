@@ -1,5 +1,5 @@
-name: dbtriage
-description: Diagnose a failed dbt run and post the result on the pull request.
+name: runtriage
+description: Diagnose a failed pipeline run and post the result on the pull request.
 branding:
   icon: activity
   color: purple
@@ -16,19 +16,19 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Install dbtriage
+    - name: Install runtriage
       shell: bash
       run: pip install --quiet "${{ github.action_path }}"
 
     - name: Diagnose
       shell: bash
       run: |
-        dbtriage diagnose --project-dir "${{ inputs.project-dir }}" --format markdown --output dbtriage.md || true
-        cat dbtriage.md >> "$GITHUB_STEP_SUMMARY"
+        runtriage diagnose --project-dir "${{ inputs.project-dir }}" --format markdown --output runtriage.md || true
+        cat runtriage.md >> "$GITHUB_STEP_SUMMARY"
 
     - name: Comment on the pull request
       if: inputs.comment == 'true' && github.event_name == 'pull_request'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
-      run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file dbtriage.md
+      run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file runtriage.md

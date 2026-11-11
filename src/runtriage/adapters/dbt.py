@@ -10,7 +10,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .models import FailedNode, RunContext
+from ..lineage import find_root_failures
+from ..models import FailedNode, RunContext
 
 FAILED_STATUSES = {"error", "fail", "runtime error"}
 # If run_results.json is older than the newest log by more than this, the last
@@ -53,33 +54,6 @@ def _excerpt(log_text: str, max_lines: int = 60) -> str:
         if any(k in low for k in ("error", "fail", "warn", "exception", "not found", "does not exist")):
             keep.append(line.strip())
     return "\n".join(keep[-max_lines:])
-
-
-def _ancestors(unique_id: str, parent_map: dict[str, list[str]]) -> set[str]:
-    seen: set[str] = set()
-    stack = list(parent_map.get(unique_id, []))
-    while stack:
-        node = stack.pop()
-        if node not in seen:
-            seen.add(node)
-            stack.extend(parent_map.get(node, []))
-    return seen
-
-
-def _subject(node: FailedNode) -> str:
-    """The model a failure is about: the attached model for tests, the node itself otherwise."""
-    return node.attached_model or node.unique_id
-
-
-def find_root_failures(failed: list[FailedNode], parent_map: dict[str, list[str]]) -> list[FailedNode]:
-    """Drop failures that are explained by a failing ancestor (cascade grouping)."""
-    subjects = {_subject(f) for f in failed}
-    roots = []
-    for f in failed:
-        upstream = _ancestors(_subject(f), parent_map)
-        if not (upstream & subjects):
-            roots.append(f)
-    return roots or failed
 
 
 def collect(project_dir: str | Path, target_dir: str = "target", log_path: str | None = None) -> RunContext:
@@ -138,6 +112,6 @@ def collect(project_dir: str | Path, target_dir: str = "target", log_path: str |
             )
         )
 
-    parent_map = {uid: n.get("depends_on", {}).get("nodes", []) for uid, n in nodes.items()}
-    ctx.root_failures = find_root_failures(ctx.failed, parent_map)
+    ctx.parents = {uid: n.get("depends_on", {}).get("nodes", []) for uid, n in nodes.items()}
+    ctx.root_failures = find_root_failures(ctx.failed, ctx.parents)
     return ctx

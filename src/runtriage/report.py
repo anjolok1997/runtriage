@@ -1,0 +1,97 @@
+"""Turn diagnoses into output for the terminal, a ticket or pull request comment, or JSON.
+
+Design rule: an engineer should know what to do within five seconds. The default
+output is capped at five short lines per root cause; everything else is behind
+--verbose (terminal) or a collapsed section (markdown).
+"""
+from __future__ import annotations
+
+import json
+
+from .models import Confidence, Diagnosis
+
+ICON = {Confidence.HIGH: "🟢", Confidence.MEDIUM: "🟡", Confidence.LOW: "🔴"}
+MAX_LINE = 160
+
+
+def _one_line(text: str, limit: int = MAX_LINE) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _where(d: Diagnosis) -> str:
+    if not d.model:
+        return "unknown location"
+    return d.model + (f".{d.column}" if d.column else "")
+
+
+def _short(step_id: str) -> str:
+    return step_id.split(".")[2] if step_id.count(".") >= 2 else step_id
+
+
+def routing(d: Diagnosis) -> str:
+    """Confidence routing: only high-confidence diagnoses come with a fix to apply."""
+    if d.confidence == Confidence.HIGH and d.suggested_fix:
+        return f"Fix: {d.suggested_fix}"
+    if d.needs_agent:
+        hint = f" Start with: {d.suggested_fix}" if d.suggested_fix else ""
+        return "Symptom only, cause not confirmed." + hint
+    return "Not confident enough to propose a fix: check the evidence."
+
+
+def brief_lines(d: Diagnosis) -> list[str]:
+    """At most five lines: verdict, summary, one piece of evidence, action, blast radius."""
+    lines = [
+        f"{d.failure_type.value} in {_where(d)} ({d.confidence.value} confidence, via {d.source})",
+        _one_line(d.summary),
+    ]
+    if d.evidence:
+        lines.append("Evidence: " + _one_line(d.evidence[0]))
+    lines.append(_one_line(routing(d), 220))
+    if d.related_failures:
+        lines.append(f"Also explains {len(d.related_failures)} downstream failed or skipped step(s).")
+    return lines[:5]
+
+
+def to_text(diagnoses: list[Diagnosis], verbose: bool = False) -> str:
+    if not diagnoses:
+        return "No failures found in the last run."
+    out = []
+    for i, d in enumerate(diagnoses, 1):
+        lines = brief_lines(d)
+        out.append(f"[{i}] {lines[0]}")
+        out += [f"    {line}" for line in lines[1:]]
+        if verbose:
+            out += [f"    evidence: {e}" for e in d.evidence[1:]]
+            if d.related_failures:
+                out.append("    downstream: " + ", ".join(_short(r) for r in d.related_failures))
+            if d.source == "agent":
+                out.append(f"    cost: {d.steps} steps, ${d.cost_usd:.4f}")
+    return "\n".join(out)
+
+
+def to_markdown(diagnoses: list[Diagnosis]) -> str:
+    if not diagnoses:
+        return "### runtriage\nNo failures found in the last run."
+    out = ["### runtriage diagnosis"]
+    for d in diagnoses:
+        lines = brief_lines(d)
+        out.append(f"\n{ICON[d.confidence]} **{lines[0]}**")
+        out += [f"- {line}" for line in lines[1:]]
+        details = [f"- `{_one_line(e, 400)}`" for e in d.evidence]
+        if d.related_failures:
+            details.append("- downstream: " + ", ".join(_short(r) for r in d.related_failures))
+        if details:
+            out.append("\n<details><summary>Details</summary>\n")
+            out += details
+            out.append("\n</details>")
+    return "\n".join(out)
+
+
+def to_json(diagnoses: list[Diagnosis]) -> str:
+    return json.dumps([d.to_dict() for d in diagnoses], indent=2)
+
+
+def visible_words(diagnoses: list[Diagnosis]) -> int:
+    """Words an engineer has to read before any click: the benchmark tracks this."""
+    return sum(len(" ".join(brief_lines(d)).split()) for d in diagnoses)

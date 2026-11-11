@@ -1,6 +1,7 @@
-"""Rules layer: recognise common dbt failures without any model call.
+"""Rules layer: recognise common pipeline failures without any model call.
 
-Each rule matches an error message pattern seen across warehouse adapters.
+Each rule matches an error message pattern: generic ones (rate limits, timeouts,
+credentials) apply to any step; warehouse ones are worded per database.
 When a rule only sees a symptom (for example a failing unique test), the
 diagnosis is marked needs_agent=True so the agent can look for the root cause.
 """
@@ -17,6 +18,8 @@ class Signature:
     failure_type: FailureType
     pattern: str  # regex; group "column" or "relation" is extracted when present
     fix: str
+    confidence: Confidence = Confidence.HIGH
+    needs_agent: bool = False  # True when the message shows a symptom whose cause is upstream
 
 
 SIGNATURES: list[Signature] = [
@@ -37,6 +40,15 @@ SIGNATURES: list[Signature] = [
     Signature(FailureType.TYPE_MISMATCH, r"Bad (?P<type>\w+) value", "type_mismatch"),  # BigQuery
     # Permissions
     Signature(FailureType.PERMISSION_DENIED, r"(permission denied|Access Denied|insufficient privileges)", "permission"),
+    # Generic: any step that calls an API, reads a file or runs code
+    Signature(FailureType.RATE_LIMITED, r"(\b429\b|rate.?limit|too many requests|quota exceeded)", "rate_limited"),
+    Signature(FailureType.AUTH_FAILED, r"(\b401\b|unauthori[sz]ed|token (has )?expired|invalid (credentials|api key)|authentication failed)", "auth_failed"),
+    Signature(FailureType.TIMEOUT, r"(timed out|timeout|deadline exceeded)", "timeout"),
+    Signature(FailureType.CONNECTION_ERROR, r"(connection (refused|reset|aborted)|name or service not known|temporary failure in name resolution|max retries exceeded)", "connection"),
+    Signature(FailureType.OUT_OF_MEMORY, r"(out of memory|MemoryError|exit code 137|OOMKilled)", "oom"),
+    Signature(FailureType.BAD_PAYLOAD, r"KeyError: '?(?P<column>[^'\n]+?)'?$", "bad_payload", Confidence.MEDIUM, True),
+    Signature(FailureType.BAD_PAYLOAD, r"(JSONDecodeError|Expecting value: line \d+)", "bad_json", Confidence.MEDIUM, True),
+    Signature(FailureType.EMPTY_INPUT, r"(\b0 rows\b|no rows|empty (file|response|input|result))", "empty_input", Confidence.LOW, True),
 ]
 
 FIXES = {
@@ -48,7 +60,16 @@ FIXES = {
                      "that the schema is right, and that the ingestion job ran.",
     "type_mismatch": "A value could not be converted to {type}. Look for unexpected values such as "
                      "'{value}' in the source column and use try_cast or clean them upstream.",
-    "permission": "The dbt user lacks access to an object. Check grants for the role used by this target.",
+    "permission": "The pipeline's user lacks access to an object. Check grants for the role it runs as.",
+    "rate_limited": "The API rejected the call for exceeding its rate limit. Retry with backoff, and check "
+                    "whether request volume or a shared quota changed.",
+    "auth_failed": "The credentials were rejected. Rotate or refresh the token or key this step uses.",
+    "timeout": "The call did not finish in time. Check the remote service's status, then the timeout and retry settings.",
+    "connection": "The step could not reach the remote service. Check its status, DNS and network access.",
+    "oom": "The step ran out of memory. Process the input in batches or give the step more memory.",
+    "bad_payload": "The input has no `{column}` field. Check whether the upstream source renamed or dropped it.",
+    "bad_json": "The input was not valid JSON. Inspect the raw response from the upstream source.",
+    "empty_input": "The step received nothing to process. Find the upstream step that produced no data.",
 }
 
 TEST_SYMPTOMS = {
@@ -63,7 +84,7 @@ def _model_from_uid(uid: str | None) -> str | None:
 
 def match_message(message: str) -> tuple[Signature, dict[str, str]] | None:
     for sig in SIGNATURES:
-        m = re.search(sig.pattern, message, flags=re.IGNORECASE)
+        m = re.search(sig.pattern, message, flags=re.IGNORECASE | re.MULTILINE)
         if m:
             return sig, {k: v for k, v in m.groupdict().items() if v is not None}
     return None
@@ -75,15 +96,20 @@ def _diagnose_error(node: FailedNode, related: list[str]) -> Diagnosis | None:
         return None
     sig, groups = hit
     fix = FIXES[sig.fix].format(**{"column": "?", "relation": "?", "type": "?", "value": "?", **groups})
+    evidence = [f"{node.unique_id}: {node.message.strip()[:300]}"]
+    if node.file_path:
+        evidence.append(f"raised at {node.file_path}")
     return Diagnosis(
         failure_type=sig.failure_type,
         model=node.name,
         column=groups.get("column"),
-        summary=f"`{node.name}` failed: {sig.failure_type.value.replace('_', ' ')}.",
-        evidence=[f"{node.unique_id}: {node.message.strip()[:300]}"],
+        summary=f"`{node.name}` failed: {sig.failure_type.value.replace('_', ' ')}."
+                + (" The cause is probably upstream." if sig.needs_agent else ""),
+        evidence=evidence,
         suggested_fix=fix,
-        confidence=Confidence.HIGH,
+        confidence=sig.confidence,
         source="rules",
+        needs_agent=sig.needs_agent,
         related_failures=related,
     )
 

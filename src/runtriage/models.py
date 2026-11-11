@@ -1,4 +1,4 @@
-"""Core data structures shared by the collector, rules layer, agent and reporter."""
+"""Core data structures shared by the adapters, rules layer, agent and reporter."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -11,6 +11,14 @@ class FailureType(str, Enum):
     MISSING_RELATION = "missing_relation"
     TYPE_MISMATCH = "type_mismatch"
     PERMISSION_DENIED = "permission_denied"
+    RATE_LIMITED = "rate_limited"
+    AUTH_FAILED = "auth_failed"
+    TIMEOUT = "timeout"
+    CONNECTION_ERROR = "connection_error"
+    OUT_OF_MEMORY = "out_of_memory"
+    BAD_PAYLOAD = "bad_payload"  # a field or key the code expected is missing or malformed
+    EMPTY_INPUT = "empty_input"  # an upstream step succeeded but produced nothing
+    CHECK_FAILED = "check_failed"  # a data check failed: a symptom, the cause is not known yet
     COMPILATION_ERROR = "compilation_error"
     SOURCE_DATA_NULLS = "source_data_nulls"
     SOURCE_DATA_DUPLICATES = "source_data_duplicates"
@@ -27,7 +35,7 @@ class Confidence(str, Enum):
 
 @dataclass
 class FailedNode:
-    """A dbt node (model, test, seed, snapshot) that errored or failed in the run."""
+    """A step that errored or failed: a dbt node, a Dagster asset, an Airflow task..."""
 
     unique_id: str
     name: str
@@ -43,9 +51,12 @@ class FailedNode:
 
 @dataclass
 class RunContext:
-    """Everything the collector found about one dbt invocation."""
+    """One failed pipeline run, in the neutral form every adapter produces."""
 
     project_dir: str
+    source: str = "dbt"  # which adapter produced this: dbt, dagster, airflow, ...
+    run_id: str | None = None
+    parents: dict[str, list[str]] = field(default_factory=dict)  # step id -> upstream step ids
     failed: list[FailedNode] = field(default_factory=list)
     root_failures: list[FailedNode] = field(default_factory=list)  # failures with no failing ancestor
     skipped: list[str] = field(default_factory=list)  # nodes dbt skipped because something upstream failed

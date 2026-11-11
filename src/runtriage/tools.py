@@ -59,14 +59,14 @@ class Toolbox:
 
     def get_lineage(self, model: str, direction: str = "up") -> str:
         found = self._find(model)
-        if not found:
-            return f"No node named {model} in the manifest."
-        uid, node = found
+        uid = found[0] if found else model
+        parents = self.ctx.parents
+        if uid not in parents and not any(uid in ups for ups in parents.values()):
+            return f"No step named {model} in this run."
         if direction == "up":
-            deps = node.get("depends_on", {}).get("nodes", [])
-            return f"{uid} depends on: {', '.join(deps) or 'nothing'}"
-        children = [u for u, n in self._nodes().items() if uid in n.get("depends_on", {}).get("nodes", [])]
-        return f"Nodes that depend on {uid}: {', '.join(children) or 'none'}"
+            return f"{uid} depends on: {', '.join(parents.get(uid, [])) or 'nothing'}"
+        children = [child for child, ups in parents.items() if uid in ups]
+        return f"Steps that depend on {uid}: {', '.join(children) or 'none'}"
 
     def get_model_sql(self, model: str) -> str:
         found = self._find(model)

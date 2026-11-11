@@ -7,7 +7,7 @@ import random
 from datetime import date, timedelta
 from pathlib import Path
 
-SEEDS = Path(__file__).resolve().parent.parent / "demo" / "seeds"
+SEEDS = Path(__file__).resolve().parent.parent / "demo_dbt" / "seeds"
 FIRST = ["Alice", "Bruno", "Chloé", "David", "Emma", "Farid", "Gabriel", "Hana", "Inès", "Jules",
          "Karim", "Léa", "Malik", "Nina", "Oscar", "Paul", "Quentin", "Rose", "Sami", "Théo"]
 LAST = ["Martin", "Bernard", "Dubois", "Thomas", "Robert", "Richard", "Petit", "Durand", "Leroy", "Moreau"]

@@ -1,9 +1,9 @@
 import pytest
 
-from dbtriage.collector import find_root_failures
-from dbtriage.guardrails import Budget, GuardrailError, check_read_only_sql
-from dbtriage.knowledge import BM25Index, Chunk
-from dbtriage.models import FailedNode
+from runtriage.lineage import find_root_failures
+from runtriage.guardrails import Budget, GuardrailError, check_read_only_sql
+from runtriage.knowledge import BM25Index, Chunk
+from runtriage.models import FailedNode
 
 
 @pytest.mark.parametrize("sql", [

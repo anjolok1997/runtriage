@@ -1,7 +1,7 @@
 import pytest
 
-from dbtriage.models import FailedNode, FailureType, RunContext
-from dbtriage.rules import diagnose, match_message
+from runtriage.models import FailedNode, FailureType, RunContext
+from runtriage.rules import diagnose, match_message
 
 
 @pytest.mark.parametrize("message, ftype, column", [

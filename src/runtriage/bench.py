@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 from . import rules
-from .collector import collect
+from .adapters.dbt import collect
 from .models import Diagnosis
 
 
@@ -67,12 +67,12 @@ def prepare(project_src: Path, scenario: dict[str, Any], workdir: Path) -> Path:
     project = workdir / "project"
     shutil.copytree(project_src, project, ignore=shutil.ignore_patterns("target", "logs", "*.duckdb", "*.wal"))
     _git(project, "init", "-q")
-    _git(project, "-c", "user.email=bench@dbtriage", "-c", "user.name=bench", "add", "-A")
-    _git(project, "-c", "user.email=bench@dbtriage", "-c", "user.name=bench", "commit", "-qm", "baseline")
+    _git(project, "-c", "user.email=bench@runtriage", "-c", "user.name=bench", "add", "-A")
+    _git(project, "-c", "user.email=bench@runtriage", "-c", "user.name=bench", "commit", "-qm", "baseline")
     for edit in scenario["edits"]:
         apply_edit(project, edit)
     _git(project, "add", "-A")
-    _git(project, "-c", "user.email=bench@dbtriage", "-c", "user.name=bench", "commit", "-qm", f"scenario {scenario['id']}")
+    _git(project, "-c", "user.email=bench@runtriage", "-c", "user.name=bench", "commit", "-qm", f"scenario {scenario['id']}")
     return project
 
 
