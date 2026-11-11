@@ -1,0 +1,14 @@
+id: text_in_amount
+description: The payment export sends N/A in the amount column, so the cast to integer in stg_payments fails.
+difficulty: easy
+edits:
+  - op: csv_set
+    file: seeds/raw_payments.csv
+    rows: [10]
+    column: amount
+    value: N/A
+expected:
+  failure_type: type_mismatch
+  model: stg_payments
+  column: amount
+  evidence: [conversion error, non-numeric values in raw_payments.amount]

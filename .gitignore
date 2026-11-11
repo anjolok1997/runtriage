@@ -1,0 +1,14 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+demo/target/
+demo/logs/
+demo/*.duckdb
+demo/*.wal
+logs/
+traces/
+bench_results.json
+dbtriage.md
+dist/
+demo/.user.yml

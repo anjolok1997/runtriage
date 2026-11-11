@@ -1,0 +1,47 @@
+import pytest
+
+from dbtriage.models import FailedNode, FailureType, RunContext
+from dbtriage.rules import diagnose, match_message
+
+
+@pytest.mark.parametrize("message, ftype, column", [
+    ('Binder Error: Referenced column "customer_id" not found in FROM clause!', FailureType.MISSING_COLUMN, "customer_id"),
+    ('column "cust_id" does not exist', FailureType.MISSING_COLUMN, "cust_id"),
+    ("Unrecognized name: order_total at [3:5]", FailureType.MISSING_COLUMN, "order_total"),
+    ("SQL compilation error: invalid identifier 'O.AMOUNT'", FailureType.MISSING_COLUMN, "AMOUNT"),
+    ("Could not convert string 'N/A' to INT32", FailureType.TYPE_MISMATCH, None),
+    ('relation "analytics.stg_orders" does not exist', FailureType.MISSING_RELATION, None),
+    ("permission denied for schema raw", FailureType.PERMISSION_DENIED, None),
+])
+def test_signatures_across_adapters(message, ftype, column):
+    hit = match_message(message)
+    assert hit is not None
+    sig, groups = hit
+    assert sig.failure_type == ftype
+    if column:
+        assert groups["column"] == column
+
+
+def test_unknown_message_escalates_to_agent():
+    node = FailedNode("model.p.m", "m", "model", "error", "Something odd happened")
+    ctx = RunContext(project_dir=".", failed=[node], root_failures=[node])
+    [d] = diagnose(ctx)
+    assert d.failure_type == FailureType.UNKNOWN
+    assert d.needs_agent
+
+
+def test_failing_unique_test_is_a_symptom():
+    node = FailedNode("test.p.unique_x_id", "unique_x_id", "test", "fail", "Got 5 results",
+                      attached_model="model.p.x", test_name="unique", column="id", failures=5)
+    ctx = RunContext(project_dir=".", failed=[node], root_failures=[node], skipped=["model.p.y"])
+    [d] = diagnose(ctx)
+    assert d.failure_type == FailureType.SOURCE_DATA_DUPLICATES
+    assert d.needs_agent and d.model == "x" and d.related_failures == ["model.p.y"]
+
+
+def test_parse_error_finds_model_and_missing_ref():
+    text = ("Compilation Error\n  Model 'model.shop.orders' (models/marts/orders.sql) depends on a node "
+            "named 'stg_payments' which was not found")
+    [d] = diagnose(RunContext(project_dir=".", parse_error=text))
+    assert d.failure_type == FailureType.MISSING_RELATION
+    assert d.model == "orders"

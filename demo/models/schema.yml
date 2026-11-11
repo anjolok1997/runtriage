@@ -1,0 +1,50 @@
+version: 2
+
+models:
+  - name: stg_customers
+    description: One row per customer, cleaned from raw_customers. customer_id comes from raw_customers.id.
+    columns:
+      - name: customer_id
+        description: Primary key. Renamed from raw_customers.id.
+        data_tests: [unique, not_null]
+      - name: email
+        description: Customer email address.
+
+  - name: stg_orders
+    description: One row per order from raw_orders, with every status kept (including returned).
+    columns:
+      - name: order_id
+        description: Primary key. Renamed from raw_orders.id.
+        data_tests: [unique, not_null]
+      - name: customer_id
+        description: Foreign key to stg_customers. Comes from raw_orders.customer_id.
+        data_tests: [not_null]
+      - name: status
+        description: One of placed, shipped, completed, returned.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [placed, shipped, completed, returned]
+
+  - name: stg_payments
+    description: One row per payment. amount is stored in cents in raw_payments and converted to euros here.
+    columns:
+      - name: payment_id
+        description: Primary key. Renamed from raw_payments.id.
+        data_tests: [unique, not_null]
+      - name: amount
+        description: Payment amount in euros (raw_payments.amount / 100). raw_payments.amount must be an integer.
+
+  - name: orders
+    description: One row per order with the total paid amount.
+    columns:
+      - name: order_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+
+  - name: customers
+    description: One row per customer with order counts and lifetime value (returned orders excluded).
+    columns:
+      - name: customer_id
+        description: Primary key.
+        data_tests: [unique, not_null]

@@ -1,0 +1,23 @@
+# Copy to .github/workflows/ in your dbt repository.
+# Builds the models changed in a pull request; if anything fails, dbtriage comments with a diagnosis.
+name: dbt-ci
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  dbt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install dbt-core dbt-duckdb   # use your own adapter
+      - run: dbt deps && dbt build
+      - if: failure()
+        uses: YOUR_GITHUB_USER/dbtriage@v0.1.0
+        with:
+          project-dir: "."

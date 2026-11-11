@@ -1,0 +1,34 @@
+name: dbtriage
+description: Diagnose a failed dbt run and post the result on the pull request.
+branding:
+  icon: activity
+  color: purple
+inputs:
+  project-dir:
+    description: Path to the dbt project (where target/ and logs/ are written).
+    default: "."
+  comment:
+    description: Post the diagnosis as a pull request comment ("true" or "false").
+    default: "true"
+  github-token:
+    description: Token used to post the comment. Needs pull-requests write permission.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Install dbtriage
+      shell: bash
+      run: pip install --quiet "${{ github.action_path }}"
+
+    - name: Diagnose
+      shell: bash
+      run: |
+        dbtriage diagnose --project-dir "${{ inputs.project-dir }}" --format markdown --output dbtriage.md || true
+        cat dbtriage.md >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file dbtriage.md

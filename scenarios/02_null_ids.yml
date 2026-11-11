@@ -1,0 +1,14 @@
+id: null_ids
+description: Some rows in raw_customers arrive without an id. The not_null test on stg_customers fails; the model itself builds.
+difficulty: medium
+edits:
+  - op: csv_set
+    file: seeds/raw_customers.csv
+    rows: [3, 17, 42]
+    column: id
+    value: ""
+expected:
+  failure_type: source_data_nulls
+  model: raw_customers
+  column: id
+  evidence: [failing test, null count in raw_customers.id]

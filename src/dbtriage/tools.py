@@ -1,0 +1,162 @@
+"""Tools the agent can call. Every call goes through guardrails before it runs.
+
+Each tool returns plain text, because that is what goes back into the model's context.
+Tool errors (including refused calls) are returned as text too, so the agent can adapt.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from dataclasses import dataclass
+from typing import Any, Callable
+
+import sqlglot
+from sqlglot import exp
+
+from .guardrails import Budget, GuardrailError, check_read_only_sql
+from .knowledge import BM25Index
+from .models import RunContext
+
+JINJA_REF = re.compile(r"\{\{\s*(ref|source)\([^{}]*\)\s*\}\}")
+
+
+@dataclass
+class Toolbox:
+    ctx: RunContext
+    index: BM25Index
+    budget: Budget
+    profiles_dir: str | None = None
+    no_data: bool = False  # only aggregate queries: row values never reach the model
+
+    # ---------- helpers ----------
+    def _nodes(self) -> dict[str, Any]:
+        return (self.ctx.manifest or {}).get("nodes", {})
+
+    def _find(self, name: str) -> tuple[str, dict[str, Any]] | None:
+        for uid, node in self._nodes().items():
+            if node.get("name") == name or uid == name:
+                return uid, node
+        return None
+
+    # ---------- tools ----------
+    def get_failure_summary(self) -> str:
+        if self.ctx.parse_error:
+            return f"dbt failed before running any node:\n{self.ctx.parse_error[:1500]}"
+        lines = []
+        roots = {r.unique_id for r in self.ctx.root_failures}
+        for f in self.ctx.failed:
+            tag = "ROOT" if f.unique_id in roots else "downstream"
+            extra = f" test={f.test_name} column={f.column} failing_rows={f.failures}" if f.resource_type == "test" else ""
+            lines.append(f"[{tag}] {f.unique_id} status={f.status}{extra}\n    {f.message.strip()[:400]}")
+        return "\n".join(lines) or "No failed nodes in run_results.json."
+
+    def read_logs(self, contains: str | None = None) -> str:
+        text = self.ctx.log_excerpt
+        if contains:
+            text = "\n".join(line for line in text.splitlines() if contains.lower() in line.lower())
+        return text[-4000:] or "No matching log lines."
+
+    def get_lineage(self, model: str, direction: str = "up") -> str:
+        found = self._find(model)
+        if not found:
+            return f"No node named {model} in the manifest."
+        uid, node = found
+        if direction == "up":
+            deps = node.get("depends_on", {}).get("nodes", [])
+            return f"{uid} depends on: {', '.join(deps) or 'nothing'}"
+        children = [u for u, n in self._nodes().items() if uid in n.get("depends_on", {}).get("nodes", [])]
+        return f"Nodes that depend on {uid}: {', '.join(children) or 'none'}"
+
+    def get_model_sql(self, model: str) -> str:
+        found = self._find(model)
+        if not found:
+            return f"No node named {model} in the manifest."
+        uid, node = found
+        return f"-- {node.get('original_file_path')}\n{node.get('raw_code', '(no SQL: this is a seed or source)')}"
+
+    def git_changes(self, path: str | None = None, base: str = "HEAD~1") -> str:
+        cmd = ["git", "-C", self.ctx.project_dir, "diff", base, "--"]
+        if path:
+            cmd.append(path)
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+            return f"git unavailable: {e}"
+        if out.returncode != 0:
+            return f"git diff failed: {out.stderr.strip()[:300]}"
+        return out.stdout[:6000] or f"No changes against {base}."
+
+    def run_sql(self, sql: str) -> str:
+        """Read-only SQL through `dbt show`, so it uses the project's own connection."""
+        if "{%" in sql:
+            raise GuardrailError("Jinja blocks ({% %}) are not allowed; only {{ ref() }} and {{ source() }}.")
+        parseable = JINJA_REF.sub("__dbt_ref__", sql)
+        if "{{" in parseable:
+            raise GuardrailError("Only {{ ref('...') }} and {{ source('...', '...') }} are allowed in SQL.")
+        check_read_only_sql(parseable)
+        if self.no_data:
+            tree = sqlglot.parse_one(parseable)
+            if not any(tree.find_all(exp.AggFunc)):
+                raise GuardrailError("no-data mode: only aggregate queries (count, sum, min, ...) are allowed.")
+        cmd = ["dbt", "--quiet", "show", "--inline", sql, "--output", "json", "--limit", str(self.budget.max_rows)]
+        if self.profiles_dir:
+            cmd += ["--profiles-dir", self.profiles_dir]
+        out = subprocess.run(cmd, capture_output=True, text=True, cwd=self.ctx.project_dir, timeout=120)
+        if out.returncode != 0:
+            return f"Query failed:\n{(out.stdout + out.stderr).strip()[-1500:]}"
+        try:
+            rows = json.loads(out.stdout)["show"]
+        except (json.JSONDecodeError, KeyError):
+            return out.stdout[-3000:]
+        return json.dumps(rows, default=str)[:4000]
+
+    def search_knowledge(self, query: str, kind: str | None = None) -> str:
+        hits = self.index.search(query, k=3, kind=kind)
+        if not hits:
+            return "No relevant documents found. Try exact table or column names, or the other kind."
+        return "\n\n".join(f"[{c.kind}] {c.source} (score {s:.1f})\n{c.text[:1200]}" for c, s in hits)
+
+    # ---------- registry ----------
+    def registry(self) -> dict[str, Callable[..., str]]:
+        return {
+            "get_failure_summary": self.get_failure_summary,
+            "read_logs": self.read_logs,
+            "get_lineage": self.get_lineage,
+            "get_model_sql": self.get_model_sql,
+            "git_changes": self.git_changes,
+            "run_sql": self.run_sql,
+            "search_knowledge": self.search_knowledge,
+        }
+
+    def call(self, name: str, arguments: dict[str, Any]) -> str:
+        """Single entry point for the agent loop: budget check, dispatch, errors as text."""
+        tools = self.registry()
+        if name not in tools:
+            return f"Unknown tool {name}. Available: {', '.join(tools)}"
+        try:
+            self.budget.step()
+            return tools[name](**arguments)
+        except GuardrailError as e:
+            return f"REFUSED: {e}"
+        except TypeError as e:
+            return f"Bad arguments for {name}: {e}"
+
+
+# JSON schemas in the common function-calling format, for any provider.
+TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {"name": "get_failure_summary", "description": "List failed nodes, which are root failures and which are downstream, with error messages.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "read_logs", "description": "Error-related lines from the last dbt run, optionally filtered by a substring.",
+     "parameters": {"type": "object", "properties": {"contains": {"type": "string"}}}},
+    {"name": "get_lineage", "description": "Upstream dependencies (direction='up') or downstream dependents (direction='down') of a model.",
+     "parameters": {"type": "object", "properties": {"model": {"type": "string"}, "direction": {"type": "string", "enum": ["up", "down"]}}, "required": ["model"]}},
+    {"name": "get_model_sql", "description": "The SQL source of a model.",
+     "parameters": {"type": "object", "properties": {"model": {"type": "string"}}, "required": ["model"]}},
+    {"name": "git_changes", "description": "git diff of the project against a base ref (default HEAD~1), optionally for one file.",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "base": {"type": "string"}}}},
+    {"name": "run_sql", "description": "Run ONE read-only SELECT through dbt. Use {{ ref('model') }} to reference models. Results are row-limited.",
+     "parameters": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},
+    {"name": "search_knowledge", "description": "Search model documentation and past incident notes. kind='model_doc' or 'incident' to filter.",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["model_doc", "incident"]}}, "required": ["query"]}},
+]

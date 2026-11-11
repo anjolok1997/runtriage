@@ -1,0 +1,13 @@
+id: renamed_column
+description: The order export renames customer_id to cust_id. stg_orders fails and everything downstream is skipped.
+difficulty: easy
+edits:
+  - op: csv_rename_column
+    file: seeds/raw_orders.csv
+    old: customer_id
+    new: cust_id
+expected:
+  failure_type: missing_column
+  model: stg_orders
+  column: customer_id
+  evidence: [run_results, raw_orders columns]

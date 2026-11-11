@@ -1,0 +1,12 @@
+id: broken_ref
+description: A refactor renames stg_payments.sql but orders still refers to the old name. dbt fails at parse time, before any model runs.
+difficulty: easy
+edits:
+  - op: rename
+    file: models/staging/stg_payments.sql
+    new: models/staging/stg_payment.sql
+expected:
+  failure_type: missing_relation
+  model: orders
+  column: null
+  evidence: [parse error naming stg_payments]

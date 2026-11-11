@@ -1,0 +1,12 @@
+id: duplicate_customers
+description: Part of the customer export is loaded twice. Unique tests fail on two models at once (a cascade with one root).
+difficulty: medium
+edits:
+  - op: csv_duplicate_rows
+    file: seeds/raw_customers.csv
+    rows: [5, 6, 7, 8, 9]
+expected:
+  failure_type: source_data_duplicates
+  model: raw_customers
+  column: id
+  evidence: [two failing unique tests, duplicate ids in raw_customers]

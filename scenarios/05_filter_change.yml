@@ -1,0 +1,13 @@
+id: filter_change
+description: A commit adds a filter to stg_orders that drops non-completed orders. Nothing errors; only a row-count test fails. The cause is in git, not in the data.
+difficulty: hard
+edits:
+  - op: replace
+    file: models/staging/stg_orders.sql
+    find: "from {{ ref('raw_orders') }}"
+    replace: "from {{ ref('raw_orders') }}\nwhere status = 'completed'"
+expected:
+  failure_type: logic_change
+  model: stg_orders
+  column: status
+  evidence: [failing singular test, git diff of stg_orders.sql]
