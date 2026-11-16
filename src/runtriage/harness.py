@@ -93,30 +93,105 @@ def parse_final_answer(text: str) -> Diagnosis:
 
 
 def run_agent(toolbox: Toolbox, provider: LLMProvider, trace: Trace, hint: Diagnosis | None = None) -> Diagnosis:
-    """Investigate the failure in `toolbox.ctx` and return a validated Diagnosis.
+    """Investigate the failure in `toolbox.ctx` and return a validated Diagnosis."""
+    from .guardrails import GuardrailError
 
-    TODO (yours): write the loop. Suggested shape:
+    # Build initial messages
+    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
-    1. Build messages: SYSTEM_PROMPT, then a user message with the failure summary
-       and, if given, the rules layer's `hint` (a symptom it already recognised).
-    2. Loop:
-         response = provider.complete(messages, TOOL_SCHEMAS)
-         toolbox.budget.charge(tokens=..., cost_usd=response.cost_usd)
-         trace.log("model", ...)
-         - if response.tool_calls: for each call, result = toolbox.call(name, arguments),
-           trace.log("tool", ...), append the result to messages, continue.
-           toolbox.call() enforces the step cap and returns "REFUSED: ..." text when a
-           guardrail blocks a call, so you do not need try/except for those.
-         - else: parse_final_answer(response.text). If it raises ValueError, give the
-           model ONE retry with the error message; after that return an "unknown" Diagnosis.
-       Stop when the budget says so: turn the last state into a low-confidence Diagnosis.
-    3. Set diagnosis.steps and diagnosis.cost_usd from toolbox.budget, then return it.
+    # User message: include the hint if rules already found a symptom
+    user_content = "Investigate this failed pipeline run."
+    if hint:
+        user_content += f"\n\nThe rules layer already found a symptom:\n- Type: {hint.failure_type.value}\n- Model: {hint.model}\n- Summary: {hint.summary}\n- Evidence: {hint.evidence[0] if hint.evidence else 'none'}\n\nThis is likely a SYMPTOM, not the root cause. Find the upstream origin."
+    messages.append({"role": "user", "content": user_content})
 
-    Things worth deciding yourself (interviewers will ask):
-    - How much of the context to send up front vs let the agent fetch with tools.
-    - Whether a diagnosis with no live evidence should be downgraded to low confidence.
-    """
-    raise NotImplementedError("Write the agent loop: see the docstring.")
+    max_retries_for_parse = 1
+    parse_retries = 0
+
+    while True:
+        # Check budget before calling the model
+        try:
+            toolbox.budget.step()
+        except GuardrailError as e:
+            trace.log("budget_exceeded", reason=str(e))
+            return _fallback_diagnosis(toolbox, hint, str(e))
+
+        # Call the model
+        try:
+            response = provider.complete(messages, TOOL_SCHEMAS)
+        except Exception as e:
+            trace.log("model_error", error=str(e))
+            return _fallback_diagnosis(toolbox, hint, f"Model error: {e}")
+
+        toolbox.budget.charge(tokens=response.input_tokens + response.output_tokens, cost_usd=response.cost_usd)
+        trace.log("model", text=response.text, tool_calls=[tc.name for tc in response.tool_calls],
+                  tokens=response.input_tokens + response.output_tokens, cost_usd=response.cost_usd)
+
+        # Handle tool calls
+        if response.tool_calls:
+            # Add assistant message with tool calls
+            messages.append({
+                "role": "assistant",
+                "content": response.text,
+                "tool_calls": [{"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}} for tc in response.tool_calls],
+            })
+            # Execute each tool and append results
+            for tc in response.tool_calls:
+                result = toolbox.call(tc.name, tc.arguments)
+                trace.log("tool", name=tc.name, arguments=tc.arguments, result=result[:500])
+                messages.append({"role": "tool", "tool_call_id": tc.id, "content": result})
+            continue
+
+        # No tool calls: try to parse final answer
+        if response.text:
+            try:
+                diagnosis = parse_final_answer(response.text)
+                diagnosis.cost_usd = toolbox.budget.cost_usd
+                diagnosis.steps = toolbox.budget.steps
+                trace.log("diagnosis", diagnosis=diagnosis.to_dict())
+                return diagnosis
+            except ValueError as e:
+                parse_retries += 1
+                trace.log("parse_error", error=str(e), retry=parse_retries)
+                if parse_retries <= max_retries_for_parse:
+                    messages.append({"role": "assistant", "content": response.text})
+                    messages.append({"role": "user", "content": f"Your response was not valid JSON matching the schema: {e}\n\nPlease respond ONLY with the JSON diagnosis object."})
+                    continue
+                return _fallback_diagnosis(toolbox, hint, f"Could not parse final answer: {e}")
+
+        # Empty response
+        return _fallback_diagnosis(toolbox, hint, "Model returned empty response")
+
+
+def _fallback_diagnosis(toolbox: Toolbox, hint: Diagnosis | None, reason: str) -> Diagnosis:
+    """Return a low-confidence diagnosis when the agent cannot complete."""
+    if hint:
+        return Diagnosis(
+            failure_type=hint.failure_type,
+            model=hint.model,
+            column=hint.column,
+            summary=f"{hint.summary} (Agent could not confirm: {reason})",
+            evidence=hint.evidence,
+            suggested_fix=hint.suggested_fix,
+            confidence=Confidence.LOW,
+            source="agent",
+            needs_agent=False,
+            related_failures=hint.related_failures,
+            cost_usd=toolbox.budget.cost_usd,
+            steps=toolbox.budget.steps,
+        )
+    return Diagnosis(
+        failure_type=FailureType.UNKNOWN,
+        model=None,
+        column=None,
+        summary=f"Could not determine root cause: {reason}",
+        evidence=[],
+        suggested_fix=None,
+        confidence=Confidence.LOW,
+        source="agent",
+        cost_usd=toolbox.budget.cost_usd,
+        steps=toolbox.budget.steps,
+    )
 
 
 __all__ = ["SYSTEM_PROMPT", "TOOL_SCHEMAS", "LLMProvider", "LLMResponse", "ToolCall", "Trace",

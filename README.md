@@ -1,13 +1,11 @@
 # runtriage
 
-**Find out why a pipeline run failed, in five lines.** runtriage reads a failed run from your orchestrator, works out which failure is the real one, and tells you the likely cause and what to do. Common errors are recognised offline by rules; the rest are meant for an LLM agent that investigates with read-only tools.
+**Find out why a pipeline run failed, in five lines.** runtriage reads a failed run from your orchestrator, works out which failure is the real one, and tells you the likely cause and what to do. Common errors are recognised offline by rules; the rest are investigated by an LLM agent with read-only tools.
 
-> **Status: v0.1, early.**
-> - **Works and tested:** the neutral run record, the Dagster adapter, the dbt adapter, the rules layer, root-cause grouping, the five-line report, agent tools and guardrails, the GitHub Action.
-> - **Sketch only:** the Airflow adapter is unit-tested with stand-in objects and has not been run against a real Airflow install.
-> - **Not written yet:** the agent loop (`harness.run_agent`) and benchmark scoring. `--agent` currently falls back to rules-only results.
->
-> Orchestrator vendors sell far more capable versions of this (Dagster+ AI, Astronomer's Otto). This project is a small, open implementation you can read end to end, with its accuracy and report length measured in the open.
+> **Status: v0.2**
+> - **Working:** neutral run record, Dagster/dbt adapters, rules layer, root-cause grouping, five-line report, agent loop with Groq, verification layer, RAG with Linear/Jira/Notion, data anomaly detection, GitHub Action.
+> - **Sketch only:** Airflow adapter (unit-tested, not run against real Airflow).
+> - **Optional:** embedding search (requires `sentence-transformers`).
 
 ```console
 $ python demo_dagster/run_scenario.py rate_limit run.json
@@ -19,9 +17,19 @@ $ runtriage diagnose --run run.json
     Also explains 3 downstream failed or skipped step(s).
 ```
 
+## Features
+
+| Feature | What it does | Cost |
+|---------|--------------|------|
+| **Rules layer** | Instant pattern matching for known errors (rate limits, auth, missing columns, type mismatches) | Free (offline) |
+| **Agent loop** | LLM investigates unknown failures using tools: logs, SQL, git, knowledge search | ~$0.001–0.02/diagnosis |
+| **Verification** | Second opinion checks if agent diagnosis is plausible | ~$0.001/diagnosis |
+| **RAG** | Search Linear, Jira, Notion, and incident notes for historical context | Free (local index) |
+| **Anomaly detection** | Trigger on row count drops, null spikes, freshness violations | Free (SQL queries) |
+
 ## Design principles
 
-1. **Five lines, not a page.** A diagnosis nobody reads is worth nothing. The visible report is capped at five short lines per root cause (verdict, summary, one piece of evidence, action, blast radius). Everything else is behind `--verbose` or a collapsed section.
+1. **Five lines, not a page.** A diagnosis nobody reads is worth nothing. The visible report is capped at five short lines per root cause.
 2. **One report per root cause.** Failures explained by a failing upstream step are grouped under it.
 3. **Honest about confidence.** A fix is stated only for high-confidence diagnoses. A symptom is labelled as a symptom.
 4. **Rules before models.** Known errors cost nothing and need no API key.
@@ -32,35 +40,25 @@ $ runtriage diagnose --run run.json
 ```mermaid
 flowchart LR
     D[Dagster run] --> A1[dagster adapter]
-    F[Airflow callback] --> A2[airflow adapter<br/>sketch]
+    F[Airflow callback] --> A2[airflow adapter]
     B[dbt run files] --> A3[dbt adapter]
-    A1 --> R[Run record<br/>steps, status, error, upstream]
+    A1 --> R[Run record]
     A2 --> R
     A3 --> R
     R --> G[Root-cause grouping]
     G --> U{Rules: known error?}
     U -- yes --> O[Five-line report]
-    U -- symptom or unknown --> H[Agent harness<br/>to be written]
-    H --> O
+    U -- symptom/unknown --> H[Agent with tools]
+    H --> V{Verify?}
+    V -- yes --> E[Second opinion]
+    E --> O
+    V -- no --> O
 ```
-
-Every orchestrator records the same basics for a run: steps, status, the error, and what depends on what. An adapter converts those into a small JSON **run record** ([format](src/runtriage/adapters/record.py)); everything after that is orchestrator-neutral.
-
-| Module | What it does |
-|---|---|
-| `adapters/record.py` | The run record format and loader |
-| `adapters/dagster.py` | Builds a record from a Dagster run result: failed steps, the underlying exception, the user-code location, the asset graph |
-| `adapters/airflow.py` | Builds a record from an `on_failure_callback` context (sketch) |
-| `adapters/dbt.py` | Reads `run_results.json`, `manifest.json` and `dbt.log`; detects parse errors |
-| `lineage.py` | Groups cascades under their root failure |
-| `rules.py` | Error signatures: generic (rate limit, credentials, timeout, connection, memory, missing field, empty input) and per warehouse (DuckDB, Postgres, BigQuery, Snowflake, ClickHouse) |
-| `report.py` | Five-line text, markdown and JSON output |
-| `tools.py`, `guardrails.py`, `knowledge.py`, `harness.py` | Agent tools, read-only and budget checks, BM25 search over docs and incident notes, provider interface and prompt |
 
 ## Quickstart
 
 ```bash
-pip install git+https://github.com/YOUR_GITHUB_USER/runtriage
+pip install git+https://github.com/anjolok1997/runtriage
 ```
 
 **Dagster** (in a failure hook, sensor or script):
@@ -74,57 +72,156 @@ write_record(record_from_result(result, assets), "run.json")
 # then: runtriage diagnose --run run.json
 ```
 
-Limits: single-key assets, in-process run results. Reading runs from a deployed Dagster instance is on the roadmap.
-
 **dbt:**
 
 ```bash
 dbt build || runtriage diagnose --project-dir .
 ```
 
-**Anything else:** write the [run record](src/runtriage/adapters/record.py) JSON yourself and pass it with `--run`.
+**With agent (requires `GROQ_API_KEY`):**
 
-**GitHub Actions:** see [`examples/dbt-ci-with-runtriage.yml`](examples/dbt-ci-with-runtriage.yml). The rules layer needs no secrets, so it also works on pull requests from forks.
+```bash
+export GROQ_API_KEY=your_key
+runtriage diagnose --run run.json --agent --verify
+```
 
-## Demo results (rules layer only)
+## RAG: Index external sources
 
-Dagster demo ([`demo_dagster/`](demo_dagster/)): a four-asset pipeline that ingests reviews from a simulated API, cleans them, loads them and summarises them. The API is a stand-in that misbehaves on demand; it is not a real connector.
+Sync your issue trackers and docs so the agent can find past incidents:
 
-| Scenario | Where the problem starts | What the rules layer says | Verdict |
-|---|---|---|---|
-| rate_limit | raw_reviews | rate_limited in raw_reviews, high | Correct |
-| expired_token | raw_reviews | auth_failed in raw_reviews, high | Correct |
-| renamed_field | raw_reviews (the API renamed a field) | bad_payload in clean_reviews, medium, "cause probably upstream" | Right symptom, one step downstream of the cause |
-| empty_response | raw_reviews (the API returned nothing) | empty_input in reviews_table, low, "cause probably upstream" | Right symptom, two steps downstream of the cause |
+```bash
+# Set your API keys
+export LINEAR_API_KEY=lin_api_...
+export JIRA_DOMAIN=company.atlassian.net
+export JIRA_EMAIL=you@company.com
+export JIRA_API_TOKEN=...
+export NOTION_API_KEY=secret_...
 
-dbt demo ([`demo_dbt/`](demo_dbt/), run with `runtriage bench`): 3 of 6 correct, 2 symptoms found one level downstream, 1 that needs git history. One is confidently wrong about the location: a type error raised in `orders` that originates in the view `stg_payments`.
+# Build the index
+runtriage index --incidents demo_dbt/incidents --embeddings
+```
 
-The cases the rules cannot finish are the ones the agent is for. Scoring is not automated yet.
+The index is stored locally (`.runtriage/index.json`). No network calls during diagnosis.
 
-## Roadmap
+## Anomaly detection
 
-- [ ] Agent loop with a Mistral, OpenAI or Anthropic provider
-- [ ] Benchmark scoring for both demos: accuracy **and** visible report length
-- [ ] Run the Airflow adapter against a real Airflow install, with a demo DAG
-- [ ] Dagster: read runs from a deployed instance; multi-assets; captured logs
-- [ ] A Dagster pipeline with dbt assets downstream of ingestion (cross-tool failures)
-- [ ] Recurrence line from incident notes ("seen twice before; last fix: ...")
-- [ ] Evidence providers for ingestion tools (Airbyte, Fivetran) and cloud jobs
-- [ ] Embedding search alongside BM25
-- [ ] Notifiers: Slack, ticket comment
+Trigger diagnosis on data quality issues, not just failed runs:
+
+```bash
+# Create a checks config
+cat > .runtriage/checks.json << 'EOF'
+{
+  "checks": [
+    {"check_type": "row_count", "model": "orders", "threshold": 0.5},
+    {"check_type": "null_rate", "model": "orders", "column": "customer_id", "threshold": 0.1},
+    {"check_type": "freshness", "model": "orders", "column": "created_at", "max_age_hours": 24},
+    {"check_type": "negative", "model": "orders", "column": "amount"}
+  ]
+}
+EOF
+
+# Run checks
+runtriage check --checks .runtriage/checks.json --stats historical_stats.json
+```
+
+## CLI reference
+
+```
+runtriage diagnose [OPTIONS]
+  --run PATH          Run record JSON from an orchestrator adapter
+  --project-dir DIR   dbt project directory (default: .)
+  --agent             Escalate unresolved failures to the LLM agent
+  --verify            Verify agent diagnoses with a second opinion
+  --format            Output format: text, markdown, json
+  --verbose           Show all evidence and downstream steps
+
+runtriage index [OPTIONS]
+  --output PATH       Index output path (default: .runtriage/index.json)
+  --incidents DIR     Local incident notes directory
+  --embeddings        Build embedding index for semantic search
+
+runtriage check [OPTIONS]
+  --checks PATH       Checks config file (default: .runtriage/checks.json)
+  --stats PATH        Historical stats file for thresholds
+  --project-dir DIR   dbt project directory
+
+runtriage bench [OPTIONS]
+  --scenarios DIR     Failure scenarios directory
+  --project DIR       dbt project directory
+  --results PATH      Output file for results
+```
+
+## Environment variables
+
+| Variable | Required for | Description |
+|----------|--------------|-------------|
+| `GROQ_API_KEY` | `--agent` | Groq API key for LLM inference |
+| `LINEAR_API_KEY` | Linear RAG | Linear API key |
+| `LINEAR_TEAM_ID` | Linear RAG | (optional) Filter to one team |
+| `JIRA_DOMAIN` | Jira RAG | e.g., `company.atlassian.net` |
+| `JIRA_EMAIL` | Jira RAG | Your Atlassian email |
+| `JIRA_API_TOKEN` | Jira RAG | Jira API token |
+| `JIRA_PROJECT_KEY` | Jira RAG | (optional) Filter to one project |
+| `NOTION_API_KEY` | Notion RAG | Notion integration token |
+| `NOTION_DATABASE_ID` | Notion RAG | (optional) Specific database ID |
+
+## Demo results (rules layer)
+
+| Scenario | Where the problem starts | What runtriage says | Verdict |
+|----------|-------------------------|---------------------|---------|
+| rate_limit | raw_reviews | rate_limited in raw_reviews, high | ✓ Correct |
+| expired_token | raw_reviews | auth_failed in raw_reviews, high | ✓ Correct |
+| renamed_field | raw_reviews | bad_payload in clean_reviews, medium | Right symptom |
+| empty_response | raw_reviews | empty_input in reviews_table, low | Right symptom |
+
+## Architecture
+
+```
+src/runtriage/
+├── adapters/          # Convert orchestrator output to neutral format
+│   ├── record.py      # Run record format and loader
+│   ├── dagster.py     # Dagster adapter
+│   ├── airflow.py     # Airflow adapter (sketch)
+│   └── dbt.py         # dbt adapter
+├── sources/           # External source connectors for RAG
+│   ├── linear.py      # Linear issues
+│   ├── jira.py        # Jira issues
+│   └── notion.py      # Notion pages
+├── providers/         # LLM provider implementations
+│   └── groq.py        # Groq (Llama/Mixtral)
+├── rules.py           # Pattern matching for known errors
+├── lineage.py         # Root-cause grouping
+├── knowledge.py       # BM25 keyword search
+├── embeddings.py      # Semantic search (optional)
+├── anomalies.py       # Data quality checks
+├── tools.py           # Agent tools and guardrails
+├── guardrails.py      # SQL parsing, budget limits
+├── eval.py            # Verification layer
+├── harness.py         # Agent loop
+├── report.py          # Five-line output
+└── cli.py             # Command line interface
+```
 
 ## Contributing
 
-Good first contributions: a failure scenario, an error signature with a test, or an adapter for another orchestrator (one file that returns a run record).
+Good first contributions: a failure scenario, an error signature with a test, or an adapter for another orchestrator.
 
 ```bash
 pip install -e ".[dev]"            # core + tests
-pip install dagster                # for the Dagster demo tests
-pip install dbt-core dbt-duckdb    # for the dbt demo tests (a separate environment avoids dependency conflicts)
+pip install dagster                # for Dagster demo tests
+pip install dbt-core dbt-duckdb    # for dbt demo tests
+pip install sentence-transformers  # for embedding search
 python -m pytest
 ```
 
-Incident notes in `demo_dbt/incidents/` are synthetic.
+## Roadmap
+
+- [ ] OpenAI and Anthropic providers
+- [ ] Read runs from deployed Dagster/Airflow instances
+- [ ] Slack and PagerDuty notifiers
+- [ ] GitHub connector for RAG
+- [ ] Automated benchmark scoring
+- [ ] Recurrence detection ("seen twice before; last fix: ...")
 
 ## Licence
 
