@@ -37,6 +37,8 @@ $ runtriage diagnose --run run.json
 
 ## How it works
 
+*What happens to one failed run. For the module-level view, see [Architecture](#architecture).*
+
 ```mermaid
 flowchart LR
     D[Dagster run] --> A1[dagster adapter]
@@ -54,6 +56,12 @@ flowchart LR
     E --> O
     V -- no --> O
 ```
+
+Every orchestrator records the same basics for a run: steps, status, the error, and what
+depends on what. An adapter converts those into a small JSON **run record**
+([format](src/runtriage/adapters/record.py)); everything after that is orchestrator-neutral.
+That is why adding an orchestrator is one file, and why the rules, agent, retrieval and
+report layers never mention Dagster or dbt.
 
 ## Quickstart
 
@@ -176,30 +184,144 @@ runtriage bench [OPTIONS]
 
 ## Architecture
 
+*Which module does what, and what each layer is allowed to depend on.*
+
+Seven layers. Everything below the run record is orchestrator-neutral, and everything
+above the agent boundary is free and offline — so most diagnoses never reach a model.
+
+```mermaid
+flowchart TB
+    subgraph TRIG["1 - Triggers: something is wrong"]
+        direction LR
+        TR1["Dagster<br/>run failure"]
+        TR2["Airflow<br/>task failure"]
+        TR3["dbt build<br/>failure"]
+        TR4["Data anomaly<br/>anomalies.py"]
+    end
+
+    subgraph ADAPT["2 - Adapters: the only orchestrator-specific code"]
+        direction LR
+        AD1["adapters/<br/>dagster.py"]
+        AD2["adapters/<br/>airflow.py"]
+        AD3["adapters/<br/>dbt.py"]
+    end
+
+    REC["RUN RECORD - adapters/record.py<br/>steps, status, error, upstream edges<br/>one JSON shape, any orchestrator"]
+
+    subgraph FREE["3 - Grouping and rules: no API key, no network, no cost"]
+        direction LR
+        LIN["lineage.py<br/>collapse cascade<br/>to one root"]
+        RUL["rules.py<br/>20+ error<br/>signatures"]
+    end
+
+    DEC{"Signature<br/>matched?"}
+
+    subgraph AGENT["4 - Agent: only for symptoms and unknowns"]
+        HAR["harness.py<br/>tool-calling loop"]
+        TLS["tools.py<br/>7 read-only tools"]
+        GRD["guardrails.py<br/>SQL parser, budget caps"]
+        PRV["providers/groq.py"]
+        HAR --> TLS
+        TLS --> GRD
+        HAR --> PRV
+    end
+
+    subgraph RAG["5 - Retrieval: indexed ahead of time, read locally"]
+        SRC["sources/<br/>linear, jira, notion"]
+        KNW["knowledge.py<br/>BM25 exact names"]
+        EMB["embeddings.py<br/>vectors, paraphrases"]
+        SRC --> KNW
+        SRC --> EMB
+    end
+
+    EVL["6 - eval.py: second opinion<br/>raises or lowers confidence"]
+    RPT["7 - report.py: five lines<br/>text, markdown, json"]
+
+    TR1 --> AD1
+    TR2 --> AD2
+    TR3 --> AD3
+    TR4 --> REC
+    AD1 --> REC
+    AD2 --> REC
+    AD3 --> REC
+    REC --> LIN
+    LIN --> RUL
+    RUL --> DEC
+    DEC -- "yes, high confidence" --> RPT
+    DEC -- "symptom or unknown" --> HAR
+    TLS <-.-> RAG
+    HAR --> EVL
+    EVL --> RPT
+```
+
+**Why it is shaped this way.** The run record is the pinch point: adapters are the only
+code that knows about Dagster or dbt, so a new orchestrator is one file. The rules layer
+sits in front of the agent so that anything matching one of its 21 signatures is answered
+with no API key and no cost; the agent is reserved for the cases that need reasoning. On
+the demo suites that split is 2 of 4 (Dagster) and 3 of 6 (dbt) resolved by rules alone —
+small samples, and the share on a real project is not yet measured. Guardrails sit under
+the tools rather than inside the prompt, so the model cannot talk its way past them.
+
+### Inside the agent loop
+
+```mermaid
+sequenceDiagram
+    participant H as harness.py
+    participant P as providers/groq.py
+    participant T as tools.py
+    participant G as guardrails.py
+
+    H->>P: system prompt + failure summary + rules hint
+    loop until final answer or budget spent
+        P-->>H: tool calls, or final JSON
+        H->>T: call(name, arguments)
+        T->>G: budget.step + check_read_only_sql
+        alt refused
+            G-->>T: GuardrailError
+            T-->>H: "REFUSED: ..." as text
+        else allowed
+            T-->>H: tool output as text
+        end
+        H->>P: results appended to messages
+    end
+    P-->>H: final JSON diagnosis
+    H->>H: parse_final_answer, one retry if malformed
+```
+
+The loop never raises on a blocked call: a refusal comes back as plain text so the model
+can adapt instead of crashing the run. Budget caps (12 steps, 60k tokens, $0.25) are
+checked before every model call *and* every tool call, and running out produces a
+low-confidence diagnosis rather than an exception.
+
+### Files
+
 ```
 src/runtriage/
-├── adapters/          # Convert orchestrator output to neutral format
-│   ├── record.py      # Run record format and loader
-│   ├── dagster.py     # Dagster adapter
-│   ├── airflow.py     # Airflow adapter (sketch)
-│   └── dbt.py         # dbt adapter
-├── sources/           # External source connectors for RAG
-│   ├── linear.py      # Linear issues
-│   ├── jira.py        # Jira issues
-│   └── notion.py      # Notion pages
-├── providers/         # LLM provider implementations
-│   └── groq.py        # Groq (Llama/Mixtral)
-├── rules.py           # Pattern matching for known errors
-├── lineage.py         # Root-cause grouping
-├── knowledge.py       # BM25 keyword search
-├── embeddings.py      # Semantic search (optional)
-├── anomalies.py       # Data quality checks
-├── tools.py           # Agent tools and guardrails
-├── guardrails.py      # SQL parsing, budget limits
-├── eval.py            # Verification layer
-├── harness.py         # Agent loop
-├── report.py          # Five-line output
-└── cli.py             # Command line interface
+├── models.py          #  94  Core dataclasses: RunContext, FailedNode, Diagnosis
+├── adapters/          #      Convert orchestrator output to the neutral run record
+│   ├── record.py      #      Run record format, loader and writer
+│   ├── dagster.py     #      Dagster run result -> record
+│   ├── airflow.py     #      on_failure_callback context -> record (sketch)
+│   └── dbt.py         #      run_results.json, manifest.json, dbt.log -> record
+├── lineage.py         #  42  Group downstream failures under their root
+├── rules.py           # 183  20+ error signatures, generic and per warehouse
+├── harness.py         # 198  Agent loop, LLMProvider protocol, Trace, answer parsing
+├── tools.py           # 162  The 7 tools the agent may call
+├── guardrails.py      #  58  SQL read-only parser and Budget caps
+├── eval.py            # 144  Verification layer: second opinion on a diagnosis
+├── knowledge.py       #  90  BM25 keyword index over docs and incidents
+├── embeddings.py      # 194  Optional vector index, plus HybridIndex that fuses both
+├── anomalies.py       # 266  Data quality triggers: row count, nulls, freshness
+├── sources/           #      External connectors for retrieval
+│   ├── base.py        #      Document + Source interface every connector implements
+│   ├── linear.py      #      Linear issues and comments via GraphQL
+│   ├── jira.py        #      Jira issues and comments, parses Atlassian Doc Format
+│   └── notion.py      #      Notion pages, blocks flattened to markdown-ish text
+├── providers/         #      LLM backends implementing the LLMProvider protocol
+│   └── groq.py        #      Groq: Llama and Mixtral, with per-token cost accounting
+├── report.py          #  97  The five-line report in text, markdown and json
+├── bench.py           # 132  Inject failures into the demo project and record results
+└── cli.py             # 252  diagnose, index, check, bench
 ```
 
 ## Contributing
