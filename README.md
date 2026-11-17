@@ -93,6 +93,13 @@ export GROQ_API_KEY=your_key
 runtriage diagnose --run run.json --agent --verify
 ```
 
+**GitHub Actions:** see [`examples/dbt-ci-with-runtriage.yml`](examples/dbt-ci-with-runtriage.yml)
+and [`action.yml`](action.yml). The rules layer needs no secrets, so it also works on pull
+requests from forks — see [design §2, G6](docs/DESIGN.md#2-goals-and-non-goals).
+
+**Anything else:** write the [run record](src/runtriage/adapters/record.py) JSON yourself
+and pass it with `--run`.
+
 ## RAG: Index external sources
 
 Sync your issue trackers and docs so the agent can find past incidents:
@@ -184,7 +191,9 @@ runtriage bench [OPTIONS]
 
 ## Architecture
 
-*Which module does what, and what each layer is allowed to depend on.*
+*Which module does what, and what each layer is allowed to depend on. For **why** it is
+shaped this way — the alternatives rejected, the trust model, and what is still unmeasured —
+see the [design doc](docs/DESIGN.md).*
 
 Seven layers. Everything below the run record is orchestrator-neutral, and everything
 above the agent boundary is free and offline — so most diagnoses never reach a model.
@@ -325,6 +334,11 @@ src/runtriage/
 ```
 
 ## Contributing
+
+Read the [design doc](docs/DESIGN.md) first — in particular
+[§9 Extension points](docs/DESIGN.md#9-extension-points), which gives the contract each
+kind of addition has to honour, and [§7 Known gaps](docs/DESIGN.md#7-known-gaps) if you are
+looking for something load-bearing to pick up.
 
 Good first contributions: a failure scenario, an error signature with a test, or an adapter for another orchestrator.
 
