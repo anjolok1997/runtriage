@@ -1,19 +1,30 @@
-"""Data anomaly detection: trigger diagnosis on suspicious data, not just failures.
+"""Data anomaly checks: a second trigger for triage, for runs that succeed with wrong data.
 
-Detects:
-- Row count drops (>50% below historical average)
-- Null rate spikes in key columns
-- Freshness violations (data older than expected)
-- Distribution shifts (new values appearing, values disappearing)
+Row counts and null rates are compared with the project's own history, which
+`runtriage check` records on every run (the median of recent normal values).
+Freshness and negative-value checks need no history. A detected anomaly becomes a
+low-confidence symptom Diagnosis, so it is reported and escalated like a failed step.
 """
 from __future__ import annotations
 
 import json
+import re
+import statistics
 import subprocess
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any
+from pathlib import Path
+from typing import Any, Callable
+
+from .guardrails import check_read_only_sql
+from .models import Confidence, Diagnosis, FailureType
+
+MIN_HISTORY = 3  # runs to record before a comparison means anything
+WINDOW = 14  # recent runs that make up the baseline
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+QueryFn = Callable[[str], list[dict[Any, Any]]]
 
 
 class AnomalyType(str, Enum):
@@ -21,246 +32,184 @@ class AnomalyType(str, Enum):
     ROW_COUNT_SPIKE = "row_count_spike"
     NULL_RATE_SPIKE = "null_rate_spike"
     FRESHNESS_VIOLATION = "freshness_violation"
-    NEW_VALUES = "new_values"
-    MISSING_VALUES = "missing_values"
     NEGATIVE_VALUES = "negative_values"
 
 
 @dataclass
+class AnomalyCheck:
+    check_type: str  # row_count | null_rate | freshness | negative
+    model: str
+    column: str | None = None
+    threshold: float | None = None  # row_count: ratio to baseline (0.5); null_rate: absolute rise (0.1)
+    max_age_hours: float | None = None  # freshness only
+
+
+@dataclass
 class Anomaly:
-    """A detected data anomaly that should trigger investigation."""
     anomaly_type: AnomalyType
     model: str
     column: str | None
     description: str
-    current_value: float | str
-    expected_value: float | str | None
-    severity: str  # "low", "medium", "high"
-    detected_at: datetime
+    evidence: str
+    empty: bool = False  # the step produced no rows at all
 
 
-@dataclass
-class HistoricalStats:
-    """Historical statistics for a model/column, loaded from a stats file."""
-    model: str
-    column: str | None
-    avg_row_count: float
-    stddev_row_count: float
-    avg_null_rate: float | None
-    last_updated: datetime
-    expected_values: set[str] | None = None  # for categorical columns
+class CheckError(Exception):
+    """A check that could not run. Reported to the user: it is not 'no anomaly'."""
 
 
-def run_dbt_query(sql: str, project_dir: str, profiles_dir: str | None = None) -> list[dict[str, Any]]:
-    """Run a query through dbt show and return results."""
-    cmd = ["dbt", "--quiet", "show", "--inline", sql, "--output", "json", "--limit", "1000"]
-    if profiles_dir:
-        cmd += ["--profiles-dir", profiles_dir]
+def dbt_query(project_dir: str, profiles_dir: str | None = None) -> QueryFn:
+    """Read-only queries through `dbt show`, using the project's own connection."""
+    def query(sql: str) -> list[dict[Any, Any]]:
+        check_read_only_sql(re.sub(r"\{\{[^{}]*\}\}", "__dbt_ref__", sql))
+        cmd = ["dbt", "--quiet", "show", "--inline", sql, "--output", "json", "--limit", "1"]
+        if profiles_dir:
+            cmd += ["--profiles-dir", profiles_dir]
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, cwd=project_dir, timeout=120)
+        except FileNotFoundError as e:
+            raise CheckError("dbt is not installed in this environment") from e
+        if out.returncode != 0:
+            raise CheckError((out.stdout + out.stderr).strip()[-300:])
+        return json.loads(out.stdout)["show"]
+    return query
 
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=project_dir, timeout=120)
-    if result.returncode != 0:
-        raise RuntimeError(f"dbt query failed: {result.stderr}")
 
-    return json.loads(result.stdout).get("show", [])
+def _first_row(query: QueryFn, sql: str) -> list[Any]:
+    rows = query(sql)
+    return list(rows[0].values()) if rows else []
 
 
-def check_row_count(
-    model: str,
-    project_dir: str,
-    historical: HistoricalStats,
-    threshold: float = 0.5,
-    profiles_dir: str | None = None,
-) -> Anomaly | None:
-    """Check if row count dropped significantly from historical average."""
-    sql = f"SELECT COUNT(*) as cnt FROM {{{{ ref('{model}') }}}}"
-    try:
-        rows = run_dbt_query(sql, project_dir, profiles_dir)
-        current_count = rows[0]["cnt"] if rows else 0
-    except Exception:
+def _key(check: AnomalyCheck) -> str:
+    return f"{check.check_type}:{check.model}" + (f".{check.column}" if check.column else "")
+
+
+def _baseline(values: list[float]) -> float | None:
+    recent = values[-WINDOW:]
+    return statistics.median(recent) if len(recent) >= MIN_HISTORY else None
+
+
+def _run_check(check: AnomalyCheck, query: QueryFn, history: dict[str, list[float]],
+               now: datetime) -> Anomaly | None:
+    for name in (check.model, check.column):
+        if name is not None and not IDENTIFIER.match(name):
+            raise CheckError(f"{name!r} is not a plain identifier")
+    if check.check_type != "row_count" and not check.column:
+        raise CheckError(f"a {check.check_type} check needs a column")
+    ref = "{{ ref('" + check.model + "') }}"
+    where = check.model + (f".{check.column}" if check.column else "")
+
+    if check.check_type == "row_count":
+        [count] = _first_row(query, f"select count(*) as n from {ref}")
+        past = history.setdefault(_key(check), [])
+        base = _baseline(past)
+        ratio = check.threshold or 0.5
+        if base and (count < base * ratio or count > base / ratio):
+            kind = AnomalyType.ROW_COUNT_DROP if count < base else AnomalyType.ROW_COUNT_SPIKE
+            return Anomaly(kind, check.model, None,
+                           f"`{check.model}` has {count:,} rows, {count / base:.0%} of its usual {base:,.0f}.",
+                           f"row_count {where}: now {count}, median of last {len(past[-WINDOW:])} runs {base:g}",
+                           empty=count == 0)
+        past.append(count)
         return None
 
-    if historical.avg_row_count == 0:
-        return None
-
-    ratio = current_count / historical.avg_row_count
-
-    if ratio < threshold:
-        return Anomaly(
-            anomaly_type=AnomalyType.ROW_COUNT_DROP,
-            model=model,
-            column=None,
-            description=f"Row count dropped to {ratio:.0%} of historical average",
-            current_value=current_count,
-            expected_value=historical.avg_row_count,
-            severity="high" if ratio < 0.2 else "medium",
-            detected_at=datetime.now(),
-        )
-    elif ratio > (1 / threshold):  # e.g., > 2x the average
-        return Anomaly(
-            anomaly_type=AnomalyType.ROW_COUNT_SPIKE,
-            model=model,
-            column=None,
-            description=f"Row count spiked to {ratio:.0%} of historical average",
-            current_value=current_count,
-            expected_value=historical.avg_row_count,
-            severity="medium",
-            detected_at=datetime.now(),
-        )
-
-    return None
-
-
-def check_null_rate(
-    model: str,
-    column: str,
-    project_dir: str,
-    historical: HistoricalStats,
-    threshold: float = 0.1,
-    profiles_dir: str | None = None,
-) -> Anomaly | None:
-    """Check if null rate spiked in a column."""
-    sql = f"""
-    SELECT
-        COUNT(*) as total,
-        COUNT(CASE WHEN {column} IS NULL THEN 1 END) as nulls
-    FROM {{{{ ref('{model}') }}}}
-    """
-    try:
-        rows = run_dbt_query(sql, project_dir, profiles_dir)
-        if not rows or rows[0]["total"] == 0:
+    if check.check_type == "null_rate":
+        total, nulls = _first_row(
+            query, f"select count(*) as n, count(*) - count({check.column}) as nulls from {ref}")
+        if not total:
             return None
-        current_null_rate = rows[0]["nulls"] / rows[0]["total"]
-    except Exception:
+        rate = nulls / total
+        past = history.setdefault(_key(check), [])
+        base = _baseline(past)
+        if base is not None and rate - base > (check.threshold or 0.1):
+            return Anomaly(AnomalyType.NULL_RATE_SPIKE, check.model, check.column,
+                           f"`{where}` is {rate:.0%} null, up from its usual {base:.0%}.",
+                           f"null_rate {where}: now {rate:.3f}, median of last {len(past[-WINDOW:])} runs {base:.3f}")
+        past.append(rate)
         return None
 
-    if historical.avg_null_rate is None:
-        return None
-
-    increase = current_null_rate - historical.avg_null_rate
-
-    if increase > threshold:
-        return Anomaly(
-            anomaly_type=AnomalyType.NULL_RATE_SPIKE,
-            model=model,
-            column=column,
-            description=f"Null rate increased by {increase:.1%}",
-            current_value=f"{current_null_rate:.1%}",
-            expected_value=f"{historical.avg_null_rate:.1%}",
-            severity="high" if increase > 0.3 else "medium",
-            detected_at=datetime.now(),
-        )
-
-    return None
-
-
-def check_freshness(
-    model: str,
-    timestamp_column: str,
-    project_dir: str,
-    max_age: timedelta,
-    profiles_dir: str | None = None,
-) -> Anomaly | None:
-    """Check if the most recent data is older than expected."""
-    sql = f"SELECT MAX({timestamp_column}) as latest FROM {{{{ ref('{model}') }}}}"
-    try:
-        rows = run_dbt_query(sql, project_dir, profiles_dir)
-        if not rows or not rows[0]["latest"]:
+    if check.check_type == "freshness":
+        if not check.max_age_hours:
+            raise CheckError("a freshness check needs max_age_hours")
+        [latest] = _first_row(query, f"select max({check.column}) as latest from {ref}")
+        if latest is None:
             return None
-        latest = datetime.fromisoformat(str(rows[0]["latest"]).replace("Z", "+00:00"))
-    except Exception:
+        latest = datetime.fromisoformat(str(latest).replace("Z", "+00:00"))
+        if latest.tzinfo is None:  # warehouse timestamps without a zone are taken as UTC
+            latest = latest.replace(tzinfo=timezone.utc)
+        age = now - latest
+        if age > timedelta(hours=check.max_age_hours):
+            hours = age.total_seconds() / 3600
+            return Anomaly(AnomalyType.FRESHNESS_VIOLATION, check.model, check.column,
+                           f"The newest `{where}` is {hours:.0f} hours old; the limit is {check.max_age_hours:g}.",
+                           f"freshness {where}: latest value {latest.isoformat()}")
         return None
 
-    age = datetime.now(latest.tzinfo) - latest
+    if check.check_type == "negative":
+        [negatives] = _first_row(query, f"select count(*) as n from {ref} where {check.column} < 0")
+        if negatives:
+            return Anomaly(AnomalyType.NEGATIVE_VALUES, check.model, check.column,
+                           f"`{where}` has {negatives:,} negative values.",
+                           f"negative {where}: {negatives} rows below zero")
+        return None
 
-    if age > max_age:
-        return Anomaly(
-            anomaly_type=AnomalyType.FRESHNESS_VIOLATION,
-            model=model,
-            column=timestamp_column,
-            description=f"Data is {age.total_seconds() / 3600:.1f} hours old (max: {max_age.total_seconds() / 3600:.1f}h)",
-            current_value=str(latest),
-            expected_value=f"Within {max_age}",
-            severity="high" if age > max_age * 2 else "medium",
-            detected_at=datetime.now(),
-        )
-
-    return None
+    raise CheckError(f"unknown check_type {check.check_type!r}")
 
 
-def check_negative_values(
-    model: str,
-    column: str,
-    project_dir: str,
-    profiles_dir: str | None = None,
-) -> Anomaly | None:
-    """Check if a column that should be non-negative has negative values."""
-    sql = f"""
-    SELECT COUNT(*) as negatives
-    FROM {{{{ ref('{model}') }}}}
-    WHERE {column} < 0
+def run_anomaly_checks(checks: list[AnomalyCheck], query: QueryFn, history: dict[str, list[float]],
+                       now: datetime | None = None) -> tuple[list[Anomaly], list[str]]:
+    """Run every check. Returns (anomalies, errors) and adds normal measurements to `history`.
+
+    An anomalous measurement is not recorded, so a bad day does not become the baseline.
     """
-    try:
-        rows = run_dbt_query(sql, project_dir, profiles_dir)
-        negatives = rows[0]["negatives"] if rows else 0
-    except Exception:
-        return None
-
-    if negatives > 0:
-        return Anomaly(
-            anomaly_type=AnomalyType.NEGATIVE_VALUES,
-            model=model,
-            column=column,
-            description=f"Found {negatives} negative values in column that should be non-negative",
-            current_value=negatives,
-            expected_value=0,
-            severity="high" if negatives > 100 else "medium",
-            detected_at=datetime.now(),
-        )
-
-    return None
-
-
-@dataclass
-class AnomalyCheck:
-    """Configuration for an anomaly check."""
-    check_type: str  # "row_count", "null_rate", "freshness", "negative"
-    model: str
-    column: str | None = None
-    threshold: float | None = None
-    max_age_hours: float | None = None
-
-
-def run_anomaly_checks(
-    checks: list[AnomalyCheck],
-    project_dir: str,
-    stats: dict[str, HistoricalStats],
-    profiles_dir: str | None = None,
-) -> list[Anomaly]:
-    """Run a list of anomaly checks and return all detected anomalies."""
-    anomalies = []
-
+    now = now or datetime.now(timezone.utc)
+    anomalies, errors = [], []
     for check in checks:
-        key = f"{check.model}.{check.column}" if check.column else check.model
-        historical = stats.get(key)
+        try:
+            found = _run_check(check, query, history, now)
+        except Exception as e:  # one broken check must not hide the others
+            errors.append(f"{_key(check)}: {e}")
+            continue
+        if found:
+            anomalies.append(found)
+    return anomalies, errors
 
-        if check.check_type == "row_count" and historical:
-            a = check_row_count(check.model, project_dir, historical, check.threshold or 0.5, profiles_dir)
-            if a:
-                anomalies.append(a)
 
-        elif check.check_type == "null_rate" and check.column and historical:
-            a = check_null_rate(check.model, check.column, project_dir, historical, check.threshold or 0.1, profiles_dir)
-            if a:
-                anomalies.append(a)
+def baselines_pending(checks: list[AnomalyCheck], history: dict[str, list[float]]) -> list[str]:
+    """Checks that are still recording history and cannot flag anything yet."""
+    return [f"{_key(c)} ({len(history.get(_key(c), []))} of {MIN_HISTORY} runs)" for c in checks
+            if c.check_type in ("row_count", "null_rate") and len(history.get(_key(c), [])) < MIN_HISTORY]
 
-        elif check.check_type == "freshness" and check.column and check.max_age_hours:
-            a = check_freshness(check.model, check.column, project_dir, timedelta(hours=check.max_age_hours), profiles_dir)
-            if a:
-                anomalies.append(a)
 
-        elif check.check_type == "negative" and check.column:
-            a = check_negative_values(check.model, check.column, project_dir, profiles_dir)
-            if a:
-                anomalies.append(a)
+def load_checks(path: str | Path) -> list[AnomalyCheck]:
+    return [AnomalyCheck(**c) for c in json.loads(Path(path).read_text()).get("checks", [])]
 
-    return anomalies
+
+def load_history(path: str | Path) -> dict[str, list[float]]:
+    path = Path(path)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def save_history(history: dict[str, list[float]], path: str | Path, keep: int = 90) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({k: v[-keep:] for k, v in history.items()}, indent=2))
+
+
+def diagnoses_from_anomalies(anomalies: list[Anomaly]) -> list[Diagnosis]:
+    """An anomaly is a symptom: the cause is not known, so no fix is proposed."""
+    out = []
+    for a in anomalies:
+        if a.anomaly_type == AnomalyType.NULL_RATE_SPIKE:
+            ftype = FailureType.SOURCE_DATA_NULLS
+        elif a.empty:
+            ftype = FailureType.EMPTY_INPUT
+        else:
+            ftype = FailureType.CHECK_FAILED
+        out.append(Diagnosis(
+            failure_type=ftype, model=a.model, column=a.column,
+            summary=f"{a.description} The cause is not known yet.",
+            evidence=[a.evidence], suggested_fix=None, confidence=Confidence.LOW,
+            source="checks", needs_agent=True,
+        ))
+    return out

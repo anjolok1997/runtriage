@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "runtriage"
-version = "0.1.0"
+version = "0.2.0"
 description = "Find out why a pipeline run failed, in five lines. Works from Dagster, Airflow or dbt runs."
 readme = "README.md"
 license = "Apache-2.0"
@@ -19,6 +19,7 @@ dependencies = [
 dev = ["pytest>=8"]
 dbt = ["dbt-core>=1.10", "dbt-duckdb>=1.9"]
 dagster = ["dagster>=1.13"]
+embeddings = ["sentence-transformers>=3"]
 
 [project.scripts]
 runtriage = "runtriage.cli:main"

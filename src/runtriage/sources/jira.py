@@ -8,7 +8,9 @@ from typing import Any, Iterator
 
 import httpx
 
-from .base import Document, Source
+from .base import Document, Source, parse_time
+
+DEFAULT_LOOKBACK_DAYS = 365
 
 
 class JiraSource(Source):
@@ -20,6 +22,7 @@ class JiraSource(Source):
         email: str | None = None,
         api_token: str | None = None,
         project_key: str | None = None,
+        client: httpx.Client | None = None,
     ):
         self.domain = domain or os.environ.get("JIRA_DOMAIN")  # e.g., "company.atlassian.net"
         self.email = email or os.environ.get("JIRA_EMAIL")
@@ -30,7 +33,7 @@ class JiraSource(Source):
             raise ValueError("JIRA_DOMAIN, JIRA_EMAIL, and JIRA_API_TOKEN are required")
 
         self.base_url = f"https://{self.domain}/rest/api/3"
-        self.client = httpx.Client(timeout=30.0)
+        self.client = client or httpx.Client(timeout=30.0)
 
     @property
     def source_type(self) -> str:
@@ -65,25 +68,23 @@ class JiraSource(Source):
 
     def fetch_all(self, since: datetime | None = None) -> Iterator[Document]:
         """Fetch all issues, optionally updated since a given date."""
-        jql_parts = []
+        # /rest/api/3/search was removed; /search/jql pages by token and rejects
+        # queries with no restriction, so fall back to a one-year window.
+        clauses = []
         if self.project_key:
-            jql_parts.append(f"project = {self.project_key}")
+            clauses.append(f'project = "{self.project_key}"')
         if since:
-            jql_parts.append(f"updated >= '{since.strftime('%Y-%m-%d')}'")
+            clauses.append(f"updated >= '{since.strftime('%Y-%m-%d')}'")
+        if not clauses:
+            clauses.append(f"updated >= -{DEFAULT_LOOKBACK_DAYS}d")
+        jql = " AND ".join(clauses) + " ORDER BY updated DESC"
 
-        jql = " AND ".join(jql_parts) if jql_parts else "ORDER BY updated DESC"
-
-        start_at = 0
-        max_results = 50
-
+        token = None
         while True:
-            data = self._get("/search", {
-                "jql": jql,
-                "startAt": start_at,
-                "maxResults": max_results,
-                "fields": "summary,description,labels,assignee,updated,comment",
-                "expand": "renderedFields",
-            })
+            params = {"jql": jql, "maxResults": 50, "fields": "summary,description,labels,assignee,updated,comment"}
+            if token:
+                params["nextPageToken"] = token
+            data = self._get("/search/jql", params)
 
             for issue in data.get("issues", []):
                 fields = issue["fields"]
@@ -104,14 +105,14 @@ class JiraSource(Source):
                     text="\n".join(text_parts),
                     url=f"https://{self.domain}/browse/{key}",
                     source_type=self.source_type,
-                    updated_at=datetime.fromisoformat(fields["updated"].replace("Z", "+00:00")) if fields.get("updated") else None,
+                    updated_at=parse_time(fields.get("updated")),
                     labels=[l["name"] if isinstance(l, dict) else l for l in fields.get("labels", [])],
                     author=fields.get("assignee", {}).get("displayName") if fields.get("assignee") else None,
                 )
 
-            if start_at + max_results >= data.get("total", 0):
+            token = data.get("nextPageToken")
+            if data.get("isLast", True) or not token:
                 break
-            start_at += max_results
 
     def fetch_one(self, doc_id: str) -> Document | None:
         """Fetch a single issue by ID or key."""
@@ -133,7 +134,7 @@ class JiraSource(Source):
                 text="\n".join(text_parts),
                 url=f"https://{self.domain}/browse/{key}",
                 source_type=self.source_type,
-                updated_at=datetime.fromisoformat(fields["updated"].replace("Z", "+00:00")) if fields.get("updated") else None,
+                updated_at=parse_time(fields.get("updated")),
                 labels=[l["name"] if isinstance(l, dict) else l for l in fields.get("labels", [])],
                 author=fields.get("assignee", {}).get("displayName") if fields.get("assignee") else None,
             )

@@ -7,7 +7,7 @@ from typing import Any, Iterator
 
 import httpx
 
-from .base import Document, Source
+from .base import Document, Source, parse_time
 
 NOTION_API_URL = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
@@ -16,12 +16,13 @@ NOTION_VERSION = "2022-06-28"
 class NotionSource(Source):
     """Fetch pages from Notion workspaces."""
 
-    def __init__(self, api_key: str | None = None, database_id: str | None = None):
+    def __init__(self, api_key: str | None = None, database_id: str | None = None,
+                 client: httpx.Client | None = None):
         self.api_key = api_key or os.environ.get("NOTION_API_KEY")
         if not self.api_key:
             raise ValueError("NOTION_API_KEY environment variable is required")
         self.database_id = database_id or os.environ.get("NOTION_DATABASE_ID")
-        self.client = httpx.Client(timeout=30.0)
+        self.client = client or httpx.Client(timeout=30.0)
 
     @property
     def source_type(self) -> str:
@@ -154,11 +155,9 @@ class NotionSource(Source):
 
                 # Filter by date if specified
                 if since:
-                    edited = page.get("last_edited_time", "")
-                    if edited:
-                        edited_dt = datetime.fromisoformat(edited.replace("Z", "+00:00"))
-                        if edited_dt < since:
-                            continue
+                    edited = parse_time(page.get("last_edited_time"))
+                    if edited and edited < since:
+                        continue
 
                 yield self._page_to_document(page)
 
@@ -172,8 +171,7 @@ class NotionSource(Source):
         title = self._get_page_title(page)
         content = self._get_page_content(page_id)
 
-        edited = page.get("last_edited_time")
-        updated_at = datetime.fromisoformat(edited.replace("Z", "+00:00")) if edited else None
+        updated_at = parse_time(page.get("last_edited_time"))
 
         return Document(
             id=page_id,

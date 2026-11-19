@@ -11,6 +11,8 @@ from ..harness import LLMProvider, LLMResponse, ToolCall
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
+# A different model family for the second opinion, so it does not share the agent's mistakes.
+DEFAULT_VERIFY_MODEL = "openai/gpt-oss-120b"
 
 # Groq pricing per 1M tokens (as of late 2024)
 PRICING = {
@@ -24,12 +26,13 @@ PRICING = {
 class GroqProvider(LLMProvider):
     """Groq API provider with tool calling support."""
 
-    def __init__(self, model: str = DEFAULT_MODEL, api_key: str | None = None):
+    def __init__(self, model: str = DEFAULT_MODEL, api_key: str | None = None,
+                 client: httpx.Client | None = None):
         self.model = model
         self.api_key = api_key or os.environ.get("GROQ_API_KEY")
         if not self.api_key:
             raise ValueError("GROQ_API_KEY environment variable is required")
-        self.client = httpx.Client(timeout=120.0)
+        self.client = client or httpx.Client(timeout=120.0)
 
     def complete(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
         headers = {

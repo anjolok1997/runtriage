@@ -6,12 +6,13 @@ implement `EmbeddingIndex` with the same `search()` signature and combine scores
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 TOKEN = re.compile(r"[a-z0-9_]+")
 
@@ -26,9 +27,9 @@ def tokenize(text: str) -> list[str]:
 @dataclass
 class Chunk:
     id: str
-    kind: str  # "model_doc" or "incident"
+    kind: str  # "model_doc", "incident", or an external source: "linear", "jira", "notion"
     text: str
-    source: str  # file path or manifest unique_id
+    source: str  # file path, manifest unique_id, or URL
 
 
 def chunks_from_manifest(manifest: dict[str, Any] | None) -> list[Chunk]:
@@ -50,6 +51,12 @@ def chunks_from_incidents(folder: str | Path) -> list[Chunk]:
     for path in sorted(Path(folder).glob("*.md")):
         out.append(Chunk(id=path.stem, kind="incident", text=path.read_text(), source=str(path)))
     return out
+
+
+class SearchIndex(Protocol):
+    """What the search tool needs: BM25Index and HybridIndex both provide it."""
+
+    def search(self, query: str, k: int = 3, kind: str | None = None) -> list[tuple[Chunk, float]]: ...
 
 
 class BM25Index:
@@ -83,8 +90,36 @@ class BM25Index:
         return scored[:k]
 
 
-def build_index(manifest: dict[str, Any] | None, incidents_dir: str | Path | None) -> BM25Index:
+def save_chunks(chunks: list[Chunk], path: str | Path) -> None:
+    """Write the index `runtriage index` builds, for `runtriage diagnose` to read later."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "chunks": [asdict(c) for c in chunks]}, indent=2))
+
+
+def load_chunks(path: str | Path) -> list[Chunk]:
+    """Read a saved index. A missing file means no external sources were indexed."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    return [Chunk(**c) for c in json.loads(path.read_text()).get("chunks", [])]
+
+
+def gather_chunks(manifest: dict[str, Any] | None, incidents_dir: str | Path | None,
+                  extra: list[Chunk] | None = None) -> list[Chunk]:
+    """Model docs, local incident notes and saved external chunks, without duplicates."""
     chunks = chunks_from_manifest(manifest)
     if incidents_dir and Path(incidents_dir).exists():
         chunks += chunks_from_incidents(incidents_dir)
-    return BM25Index(chunks)
+    seen: set[tuple[str, str]] = set()
+    unique = []
+    for c in chunks + (extra or []):
+        if (c.kind, c.id) not in seen:
+            seen.add((c.kind, c.id))
+            unique.append(c)
+    return unique
+
+
+def build_index(manifest: dict[str, Any] | None, incidents_dir: str | Path | None,
+                extra: list[Chunk] | None = None) -> BM25Index:
+    return BM25Index(gather_chunks(manifest, incidents_dir, extra))

@@ -100,7 +100,7 @@ def test_agent_loop_with_tool_calls(simple_ctx, tmp_path):
     assert diagnosis.model == "orders"
     assert diagnosis.source == "agent"
     assert provider.call_count == 2
-    assert toolbox.budget.steps == 3  # 2 model calls + 1 tool call
+    assert toolbox.budget.steps == 1  # steps count tool calls, as toolbox.call() enforces
 
 
 def test_agent_fallback_on_budget_exceeded(simple_ctx, tmp_path):
@@ -125,8 +125,9 @@ def test_agent_fallback_on_budget_exceeded(simple_ctx, tmp_path):
     )
     diagnosis = run_agent(toolbox, provider, trace, hint=hint)
 
-    assert diagnosis.confidence == Confidence.LOW
-    assert "could not confirm" in diagnosis.summary.lower()
+    # Running out of budget is not evidence against the rules result: it comes back unchanged.
+    assert (diagnosis.source, diagnosis.confidence, diagnosis.summary) == ("rules", Confidence.MEDIUM, "KeyError")
+    assert diagnosis.needs_agent and diagnosis.steps == 3
 
 
 def test_agent_retry_on_invalid_json(simple_ctx, tmp_path):
@@ -149,3 +150,90 @@ def test_agent_retry_on_invalid_json(simple_ctx, tmp_path):
 
     assert diagnosis.failure_type == FailureType.UNKNOWN
     assert provider.call_count == 2
+
+
+def test_final_answer_missing_a_required_field_is_a_value_error():
+    with pytest.raises(ValueError, match="summary"):
+        parse_final_answer('{"failure_type": "unknown"}')
+    with pytest.raises(ValueError):
+        parse_final_answer('["not", "an", "object"] {}')
+
+
+def test_model_gets_one_turn_to_answer_after_the_step_cap(simple_ctx, tmp_path):
+    """When tools are refused for budget, the model is told to report, so it must get the chance."""
+    call = LLMResponse(text=None, tool_calls=[ToolCall(id="1", name="get_failure_summary", arguments={})])
+    final = LLMResponse(text='{"failure_type": "unknown", "model": "orders", "summary": "Ran out of budget.", '
+                             '"evidence": [], "confidence": "low"}', tool_calls=[])
+    provider = MockProvider([call, call, call, final])
+    toolbox = Toolbox(ctx=simple_ctx, index=BM25Index([]), budget=Budget(max_steps=2))
+
+    diagnosis = run_agent(toolbox, provider, Trace(tmp_path / "trace.jsonl"))
+
+    assert diagnosis.summary == "Ran out of budget."
+    assert "REFUSED" in provider.messages_received[-1][-1]["content"]
+
+
+def test_verification_can_lower_confidence_but_never_raise_it():
+    from runtriage.eval import apply_verification, verify_diagnosis
+
+    def diagnosis(confidence):
+        return Diagnosis(FailureType.BAD_PAYLOAD, "orders", None, "Short summary.", ["KeyError"], "Do X.",
+                         confidence, "agent")
+
+    def verdict(text):
+        return MockProvider([LLMResponse(text=text, tool_calls=[])])
+
+    ctx = RunContext(project_dir=".")
+    d = diagnosis(Confidence.MEDIUM)
+    up = verify_diagnosis(d, ctx, verdict('{"verdict": "confirmed", "reason": "ok", "confidence_adjustment": "upgrade"}'))
+    assert apply_verification(d, up).confidence == Confidence.MEDIUM
+
+    d = diagnosis(Confidence.HIGH)
+    wrong = apply_verification(d, verify_diagnosis(d, ctx, verdict('{"verdict": "wrong", "reason": "contradicted"}')))
+    assert wrong.confidence == Confidence.LOW
+    assert wrong.summary == "Short summary."  # the five visible lines are not spent on the verifier
+    assert any("contradicted" in e for e in wrong.evidence)
+
+    class Broken:
+        def complete(self, messages, tools):
+            raise RuntimeError("model not found")
+
+    failed = verify_diagnosis(d, ctx, Broken())
+    assert apply_verification(d, failed) == d
+
+
+def test_model_outage_keeps_the_rules_result(simple_ctx, tmp_path):
+    class Down:
+        def complete(self, messages, tools):
+            raise RuntimeError("503 from provider")
+
+    hint = Diagnosis(FailureType.BAD_PAYLOAD, "orders", "customer_id", "KeyError", ["KeyError: customer_id"],
+                     "Check upstream.", Confidence.MEDIUM, "rules", needs_agent=True, related_failures=["x"])
+    toolbox = Toolbox(ctx=simple_ctx, index=BM25Index([]), budget=Budget())
+    assert run_agent(toolbox, Down(), Trace(tmp_path / "trace.jsonl"), hint=hint) == hint
+
+
+def test_groq_provider_request_and_response_shapes():
+    import json
+    import httpx
+    from runtriage.providers.groq import GroqProvider
+    from runtriage.tools import TOOL_SCHEMAS
+
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": None, "tool_calls": [{
+                "id": "c1", "type": "function",
+                "function": {"name": "get_lineage", "arguments": '{"model": "orders"}'}}]}}],
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 500}})
+
+    provider = GroqProvider(api_key="k", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    response = provider.complete([{"role": "user", "content": "hi"}], TOOL_SCHEMAS)
+    assert response.tool_calls == [ToolCall("c1", "get_lineage", {"model": "orders"})]
+    assert (response.input_tokens, response.output_tokens) == (1000, 500) and response.cost_usd > 0
+    assert sent[0]["tools"][0] == {"type": "function", "function": TOOL_SCHEMAS[0]}
+
+    provider.complete([{"role": "user", "content": "hi"}], [])
+    assert "tools" not in sent[1]

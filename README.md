@@ -3,9 +3,10 @@
 **Find out why a pipeline run failed, in five lines.** runtriage reads a failed run from your orchestrator, works out which failure is the real one, and tells you the likely cause and what to do. Common errors are recognised offline by rules; the rest are investigated by an LLM agent with read-only tools.
 
 > **Status: v0.2**
-> - **Working:** neutral run record, Dagster/dbt adapters, rules layer, root-cause grouping, five-line report, agent loop with Groq, verification layer, RAG with Linear/Jira/Notion, data anomaly detection, GitHub Action.
+> - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, anomaly checks, GitHub Action.
+> - **Built, tested offline only:** the agent loop and Groq provider, the second-opinion verifier, and the Linear, Jira and Notion connectors. Their tests use scripted model replies and recorded API response shapes; none has been run against the live service yet.
 > - **Sketch only:** Airflow adapter (unit-tested, not run against real Airflow).
-> - **Optional:** embedding search (requires `sentence-transformers`).
+> - **Optional:** embedding search (`pip install "runtriage[embeddings]"`).
 
 ```console
 $ python demo_dagster/run_scenario.py rate_limit run.json
@@ -22,10 +23,10 @@ $ runtriage diagnose --run run.json
 | Feature | What it does | Cost |
 |---------|--------------|------|
 | **Rules layer** | Instant pattern matching for known errors (rate limits, auth, missing columns, type mismatches) | Free (offline) |
-| **Agent loop** | LLM investigates unknown failures using tools: logs, SQL, git, knowledge search | ~$0.001–0.02/diagnosis |
-| **Verification** | Second opinion checks if agent diagnosis is plausible | ~$0.001/diagnosis |
+| **Agent loop** | LLM investigates unknown failures using tools: logs, SQL, git, knowledge search | Capped per diagnosis (default $0.25, 12 tool calls) |
+| **Verification** | A second, different model reviews the agent's diagnosis and can lower its confidence | One extra model call |
 | **RAG** | Search Linear, Jira, Notion, and incident notes for historical context | Free (local index) |
-| **Anomaly detection** | Trigger on row count drops, null spikes, freshness violations | Free (SQL queries) |
+| **Anomaly detection** | Flags row count drops, null spikes, stale data and negative values against the project's own history | Free (SQL queries) |
 
 ## Design principles
 
@@ -116,14 +117,17 @@ export NOTION_API_KEY=secret_...
 runtriage index --incidents demo_dbt/incidents --embeddings
 ```
 
-The index is stored locally (`.runtriage/index.json`). No network calls during diagnosis.
+The index is stored locally (`.runtriage/index.json`, git-ignored) and `diagnose --agent`
+reads it from there, so retrieval makes no network calls during diagnosis. `--embeddings`
+needs `pip install "runtriage[embeddings]"`; without it, search is keyword-only.
 
 ## Anomaly detection
 
-Trigger diagnosis on data quality issues, not just failed runs:
+Some of the worst incidents fail nothing: the run is green and the data is wrong.
+`runtriage check` measures dbt models and reports anything unusual in the same five lines.
 
 ```bash
-# Create a checks config
+mkdir -p .runtriage
 cat > .runtriage/checks.json << 'EOF'
 {
   "checks": [
@@ -135,9 +139,16 @@ cat > .runtriage/checks.json << 'EOF'
 }
 EOF
 
-# Run checks
-runtriage check --checks .runtriage/checks.json --stats historical_stats.json
+runtriage check              # after each dbt build; add --agent to investigate what it finds
 ```
+
+Row counts and null rates are compared with the project's own history. Each run records
+its measurements in `.runtriage/history.json`; once a check has three runs recorded, a
+value is flagged when it departs from the median of the last 14 (row count below
+`threshold` × usual or above usual ÷ `threshold`; null rate more than `threshold` above
+usual). A flagged value is not recorded, so a bad day does not become the baseline. Keep
+the history file between runs (in CI, cache it). Freshness and negative-value checks need
+no history. A check that cannot run is reported as a warning and makes the command exit 1.
 
 ## CLI reference
 
@@ -145,20 +156,29 @@ runtriage check --checks .runtriage/checks.json --stats historical_stats.json
 runtriage diagnose [OPTIONS]
   --run PATH          Run record JSON from an orchestrator adapter
   --project-dir DIR   dbt project directory (default: .)
-  --agent             Escalate unresolved failures to the LLM agent
-  --verify            Verify agent diagnoses with a second opinion
   --format            Output format: text, markdown, json
+  --output PATH       Write the report to a file
+  (plus the agent options below)
+
+runtriage check [OPTIONS]
+  --checks PATH       Checks config file (default: .runtriage/checks.json)
+  --history PATH      Recorded measurements (default: .runtriage/history.json)
+  --project-dir DIR   dbt project directory
+  --profiles-dir DIR  dbt profiles directory
+  (plus the agent options below)
+
+Agent options, for diagnose and check:
+  --agent             Escalate symptoms and unknowns to the LLM agent
+  --verify            Have a second model review agent diagnoses
+  --verify-model ID   Model for --verify (default: openai/gpt-oss-120b)
+  --index PATH        Index to search (default: .runtriage/index.json)
+  --trace PATH        Agent trace file (default: traces/last.jsonl)
   --verbose           Show all evidence and downstream steps
 
 runtriage index [OPTIONS]
   --output PATH       Index output path (default: .runtriage/index.json)
   --incidents DIR     Local incident notes directory
   --embeddings        Build embedding index for semantic search
-
-runtriage check [OPTIONS]
-  --checks PATH       Checks config file (default: .runtriage/checks.json)
-  --stats PATH        Historical stats file for thresholds
-  --project-dir DIR   dbt project directory
 
 runtriage bench [OPTIONS]
   --scenarios DIR     Failure scenarios directory
@@ -171,6 +191,7 @@ runtriage bench [OPTIONS]
 | Variable | Required for | Description |
 |----------|--------------|-------------|
 | `GROQ_API_KEY` | `--agent` | Groq API key for LLM inference |
+| `RUNTRIAGE_VERIFY_MODEL` | `--verify` | (optional) Model for the second opinion; keep it different from the agent's |
 | `LINEAR_API_KEY` | Linear RAG | Linear API key |
 | `LINEAR_TEAM_ID` | Linear RAG | (optional) Filter to one team |
 | `JIRA_DOMAIN` | Jira RAG | e.g., `company.atlassian.net` |
@@ -243,7 +264,7 @@ flowchart TB
         SRC --> EMB
     end
 
-    EVL["6 - eval.py: second opinion<br/>raises or lowers confidence"]
+    EVL["6 - eval.py: second opinion<br/>different model, can only lower confidence"]
     RPT["7 - report.py: five lines<br/>text, markdown, json"]
 
     TR1 --> AD1
@@ -298,39 +319,40 @@ sequenceDiagram
 ```
 
 The loop never raises on a blocked call: a refusal comes back as plain text so the model
-can adapt instead of crashing the run. Budget caps (12 steps, 60k tokens, $0.25) are
-checked before every model call *and* every tool call, and running out produces a
-low-confidence diagnosis rather than an exception.
+can adapt instead of crashing the run. The caps (12 tool calls, 60k tokens, $0.25) are
+enforced in code, and when they are reached the model gets a final turn to answer. If it
+cannot — or the model API is down — the rules-layer result is returned unchanged rather
+than an exception or a worse answer.
 
 ### Files
 
 ```
 src/runtriage/
-├── models.py          #  94  Core dataclasses: RunContext, FailedNode, Diagnosis
-├── adapters/          #      Convert orchestrator output to the neutral run record
-│   ├── record.py      #      Run record format, loader and writer
-│   ├── dagster.py     #      Dagster run result -> record
-│   ├── airflow.py     #      on_failure_callback context -> record (sketch)
-│   └── dbt.py         #      run_results.json, manifest.json, dbt.log -> record
-├── lineage.py         #  42  Group downstream failures under their root
-├── rules.py           # 183  20+ error signatures, generic and per warehouse
-├── harness.py         # 198  Agent loop, LLMProvider protocol, Trace, answer parsing
-├── tools.py           # 162  The 7 tools the agent may call
-├── guardrails.py      #  58  SQL read-only parser and Budget caps
-├── eval.py            # 144  Verification layer: second opinion on a diagnosis
-├── knowledge.py       #  90  BM25 keyword index over docs and incidents
-├── embeddings.py      # 194  Optional vector index, plus HybridIndex that fuses both
-├── anomalies.py       # 266  Data quality triggers: row count, nulls, freshness
-├── sources/           #      External connectors for retrieval
-│   ├── base.py        #      Document + Source interface every connector implements
-│   ├── linear.py      #      Linear issues and comments via GraphQL
-│   ├── jira.py        #      Jira issues and comments, parses Atlassian Doc Format
-│   └── notion.py      #      Notion pages, blocks flattened to markdown-ish text
-├── providers/         #      LLM backends implementing the LLMProvider protocol
-│   └── groq.py        #      Groq: Llama and Mixtral, with per-token cost accounting
-├── report.py          #  97  The five-line report in text, markdown and json
-├── bench.py           # 132  Inject failures into the demo project and record results
-└── cli.py             # 252  diagnose, index, check, bench
+├── models.py          # Core dataclasses: RunContext, FailedNode, Diagnosis
+├── adapters/          # Convert orchestrator output to the neutral run record
+│   ├── record.py      # Run record format, loader and writer
+│   ├── dagster.py     # Dagster run result -> record
+│   ├── airflow.py     # on_failure_callback context -> record (sketch)
+│   └── dbt.py         # run_results.json, manifest.json, dbt.log -> record
+├── lineage.py         # Group downstream failures under their root
+├── rules.py           # 20+ error signatures, generic and per warehouse
+├── harness.py         # Agent loop, LLMProvider protocol, Trace, answer parsing
+├── tools.py           # The 7 tools the agent may call
+├── guardrails.py      # SQL read-only parser and Budget caps
+├── eval.py            # Second opinion from a different model; can only lower confidence
+├── knowledge.py       # BM25 keyword index; saves and loads the index file
+├── embeddings.py      # Optional vector index, plus HybridIndex (reciprocal rank fusion)
+├── anomalies.py       # Data checks against recorded history: rows, nulls, freshness, negatives
+├── sources/           # External connectors for retrieval
+│   ├── base.py        # Document + Source interface every connector implements
+│   ├── linear.py      # Linear issues and comments via GraphQL
+│   ├── jira.py        # Jira issues and comments, parses Atlassian Doc Format
+│   └── notion.py      # Notion pages, blocks flattened to markdown-ish text
+├── providers/         # LLM backends implementing the LLMProvider protocol
+│   └── groq.py        # Groq: Llama and Mixtral, with per-token cost accounting
+├── report.py          # The five-line report in text, markdown and json
+├── bench.py           # Inject failures into the demo project and record results
+└── cli.py             # diagnose, index, check, bench
 ```
 
 ## Contributing
@@ -357,6 +379,7 @@ python -m pytest
 - [ ] Slack and PagerDuty notifiers
 - [ ] GitHub connector for RAG
 - [ ] Automated benchmark scoring
+- [ ] Run the agent, verifier and connectors against live services and record the results
 - [ ] Recurrence detection ("seen twice before; last fix: ...")
 
 ## Licence

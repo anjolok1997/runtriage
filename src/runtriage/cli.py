@@ -1,12 +1,84 @@
-"""Command line: `runtriage diagnose` after a failed run, `runtriage bench` to score it."""
+"""Command line: diagnose a failed run, check data for anomalies, index sources, run the benchmark."""
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
-from . import __version__, report, rules
+from . import __version__, anomalies, report, rules
 from .adapters.dbt import collect
+from .guardrails import Budget
+from .knowledge import BM25Index, Chunk, SearchIndex, chunks_from_incidents, gather_chunks, load_chunks, save_chunks
+from .lineage import find_root_failures
+from .models import Diagnosis, FailedNode, RunContext
+
+DEFAULT_INDEX = ".runtriage/index.json"
+
+
+def _make_provider(model: str | None = None):
+    from .providers.groq import GroqProvider
+
+    return GroqProvider(model) if model else GroqProvider()
+
+
+def _knowledge(ctx: RunContext, index_path: str) -> SearchIndex:
+    """Everything the agent may search: model docs, local incident notes, and the saved index."""
+    chunks = gather_chunks(ctx.manifest, Path(ctx.project_dir) / "incidents", load_chunks(index_path))
+    bm25 = BM25Index(chunks)
+    embeddings_dir = Path(index_path).parent / "embeddings"
+    if not embeddings_dir.exists():  # only when `runtriage index --embeddings` opted in
+        return bm25
+    try:
+        from .embeddings import EmbeddingIndex, HybridIndex
+
+        return HybridIndex(bm25, EmbeddingIndex(chunks, embeddings_dir))
+    except Exception as e:
+        print(f"warning: embeddings unavailable ({e}); using keyword search only.", file=sys.stderr)
+        return bm25
+
+
+def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namespace) -> list[Diagnosis]:
+    """Hand symptoms and unknowns to the agent, then optionally to a second model."""
+    if not args.agent or not any(d.needs_agent for d in diagnoses):
+        return diagnoses
+    from .eval import apply_verification, verify_diagnosis
+    from .harness import Trace, run_agent
+    from .tools import Toolbox
+
+    try:
+        provider = _make_provider()
+    except ValueError as e:
+        print(f"note: --agent requested but unavailable ({e}); showing rules-layer results.", file=sys.stderr)
+        return diagnoses
+
+    index = _knowledge(ctx, args.index)
+    trace = Trace(args.trace)
+    diagnoses = [run_agent(Toolbox(ctx=ctx, index=index, budget=Budget()), provider, trace, hint=d)
+                 if d.needs_agent else d for d in diagnoses]
+    unfinished = [d.model for d in diagnoses if d.needs_agent]
+    if unfinished:
+        print(f"note: the agent could not finish for {', '.join(map(str, unfinished))}; "
+              "keeping the rules-layer result.", file=sys.stderr)
+    print(f"note: agent trace written to {args.trace}", file=sys.stderr)
+
+    if args.verify:
+        # A second opinion from the same model would share its mistakes.
+        try:
+            verifier = _make_provider(args.verify_model)
+        except ValueError as e:
+            print(f"note: --verify unavailable ({e}).", file=sys.stderr)
+            return diagnoses
+        verified = []
+        for d in diagnoses:
+            if d.source == "agent":
+                result = verify_diagnosis(d, ctx, verifier)
+                print(f"note: second opinion on {d.model} ({args.verify_model}): {result.verdict} - {result.reason}",
+                      file=sys.stderr)
+                d = apply_verification(d, result)
+            verified.append(d)
+        diagnoses = verified
+    return diagnoses
 
 
 def cmd_diagnose(args: argparse.Namespace) -> int:
@@ -19,48 +91,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     if ctx.run_results_stale and not ctx.parse_error:
         print("warning: run_results.json is older than the latest log; results may be from a previous run.",
               file=sys.stderr)
-    diagnoses = rules.diagnose(ctx)
-
-    if args.agent and any(d.needs_agent for d in diagnoses):
-        import os
-        if not os.environ.get("GROQ_API_KEY"):
-            print("note: --agent requested but GROQ_API_KEY not set; showing rules-layer results.", file=sys.stderr)
-        else:
-            from .harness import Trace, run_agent
-            from .knowledge import build_index
-            from .tools import Toolbox
-            from .guardrails import Budget
-            from .providers.groq import GroqProvider
-
-            index = build_index(ctx.manifest, args.project_dir + "/incidents" if not args.run else None)
-            provider = GroqProvider()
-            trace_path = args.output.replace(".txt", ".trace.jsonl") if args.output else "/tmp/runtriage_trace.jsonl"
-            trace = Trace(trace_path)
-
-            agent_diagnoses = []
-            for d in diagnoses:
-                if d.needs_agent:
-                    toolbox = Toolbox(ctx=ctx, index=index, budget=Budget())
-                    agent_d = run_agent(toolbox, provider, trace, hint=d)
-                    agent_diagnoses.append(agent_d)
-                else:
-                    agent_diagnoses.append(d)
-            diagnoses = agent_diagnoses
-            print(f"note: agent trace written to {trace_path}", file=sys.stderr)
-
-            # Verify diagnoses if requested
-            if args.verify:
-                from .eval import apply_verification, verify_diagnosis
-
-                verified = []
-                for d in diagnoses:
-                    if d.source == "agent":
-                        result = verify_diagnosis(d, toolbox, provider)
-                        verified.append(apply_verification(d, result))
-                        print(f"note: verification for {d.model}: {result.verdict} - {result.reason}", file=sys.stderr)
-                    else:
-                        verified.append(d)
-                diagnoses = verified
+    diagnoses = _escalate(ctx, rules.diagnose(ctx), args)
 
     if args.format == "text":
         output = report.to_text(diagnoses, verbose=args.verbose)
@@ -80,149 +111,122 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 def cmd_index(args: argparse.Namespace) -> int:
-    """Sync external sources and build the search index."""
-    import json
-    import os
-    from datetime import datetime
-
-    from .knowledge import Chunk, BM25Index
+    """Sync external sources into a local index that `diagnose --agent` reads."""
+    from .sources import JiraSource, LinearSource, NotionSource
 
     chunks: list[Chunk] = []
-    index_path = Path(args.output)
-
-    # Load from Linear
-    if os.environ.get("LINEAR_API_KEY"):
+    for kind, env_var, source_cls in (("linear", "LINEAR_API_KEY", LinearSource),
+                                      ("jira", "JIRA_API_TOKEN", JiraSource),
+                                      ("notion", "NOTION_API_KEY", NotionSource)):
+        if not os.environ.get(env_var):
+            continue
         try:
-            from .sources.linear import LinearSource
-            source = LinearSource()
-            for doc in source.fetch_all():
-                chunks.append(Chunk(id=doc.id, kind="linear", text=doc.to_chunk_text(), source=doc.url))
-            print(f"Indexed {len([c for c in chunks if c.kind == 'linear'])} Linear issues", file=sys.stderr)
+            found = [Chunk(id=doc.id, kind=kind, text=doc.to_chunk_text(), source=doc.url)
+                     for doc in source_cls().fetch_all()]
         except Exception as e:
-            print(f"warning: Linear sync failed: {e}", file=sys.stderr)
+            print(f"warning: {kind} sync failed: {e}", file=sys.stderr)
+            continue
+        chunks += found
+        print(f"Indexed {len(found)} {kind} documents", file=sys.stderr)
 
-    # Load from Jira
-    if os.environ.get("JIRA_API_TOKEN"):
-        try:
-            from .sources.jira import JiraSource
-            source = JiraSource()
-            for doc in source.fetch_all():
-                chunks.append(Chunk(id=doc.id, kind="jira", text=doc.to_chunk_text(), source=doc.url))
-            print(f"Indexed {len([c for c in chunks if c.kind == 'jira'])} Jira issues", file=sys.stderr)
-        except Exception as e:
-            print(f"warning: Jira sync failed: {e}", file=sys.stderr)
-
-    # Load from Notion
-    if os.environ.get("NOTION_API_KEY"):
-        try:
-            from .sources.notion import NotionSource
-            source = NotionSource()
-            for doc in source.fetch_all():
-                chunks.append(Chunk(id=doc.id, kind="notion", text=doc.to_chunk_text(), source=doc.url))
-            print(f"Indexed {len([c for c in chunks if c.kind == 'notion'])} Notion pages", file=sys.stderr)
-        except Exception as e:
-            print(f"warning: Notion sync failed: {e}", file=sys.stderr)
-
-    # Load local incidents
     if args.incidents and Path(args.incidents).exists():
-        from .knowledge import chunks_from_incidents
-        incident_chunks = chunks_from_incidents(args.incidents)
-        chunks.extend(incident_chunks)
-        print(f"Indexed {len(incident_chunks)} local incident notes", file=sys.stderr)
+        found = chunks_from_incidents(args.incidents)
+        chunks += found
+        print(f"Indexed {len(found)} local incident notes", file=sys.stderr)
 
     if not chunks:
-        print("No sources configured. Set LINEAR_API_KEY, JIRA_API_TOKEN, or NOTION_API_KEY.", file=sys.stderr)
+        print("Nothing to index. Set LINEAR_API_KEY, JIRA_API_TOKEN or NOTION_API_KEY, or pass --incidents.",
+              file=sys.stderr)
         return 1
 
-    # Save index
-    index_data = {
-        "version": 1,
-        "created_at": datetime.now().isoformat(),
-        "chunks": [{"id": c.id, "kind": c.kind, "text": c.text, "source": c.source} for c in chunks],
-    }
-    index_path.parent.mkdir(parents=True, exist_ok=True)
-    index_path.write_text(json.dumps(index_data, indent=2))
-    print(f"Index saved to {index_path} ({len(chunks)} chunks)", file=sys.stderr)
+    save_chunks(chunks, args.output)
+    print(f"Index saved to {args.output} ({len(chunks)} chunks)", file=sys.stderr)
 
-    # Build embeddings if available
     if args.embeddings:
+        from .embeddings import EmbeddingIndex
+
+        cache_dir = Path(args.output).parent / "embeddings"
         try:
-            from .embeddings import EmbeddingIndex
-            cache_dir = index_path.parent / "embeddings"
-            emb_index = EmbeddingIndex(chunks, cache_dir)
-            if emb_index.available:
-                print(f"Embeddings cached to {cache_dir}", file=sys.stderr)
-            else:
-                print("note: sentence-transformers not installed; skipping embeddings", file=sys.stderr)
+            available = EmbeddingIndex(chunks, cache_dir).available
         except Exception as e:
             print(f"warning: embedding build failed: {e}", file=sys.stderr)
-
+        else:
+            print(f"Embeddings cached to {cache_dir}" if available else
+                  'note: sentence-transformers is not installed; run pip install "runtriage[embeddings]".',
+                  file=sys.stderr)
     return 0
 
 
+def _anomaly_context(project_dir: str, found: list[anomalies.Anomaly]) -> tuple[RunContext, list[FailedNode]]:
+    """Put anomalies on the dbt lineage graph, so an upstream anomaly explains a downstream one."""
+    ctx = collect(project_dir)
+    ctx.source, ctx.parse_error, ctx.run_results_stale, ctx.skipped = "checks", None, False, []
+    nodes = (ctx.manifest or {}).get("nodes", {})
+    ctx.parents = {uid: n.get("depends_on", {}).get("nodes", []) for uid, n in nodes.items()}
+    uid_by_name = {n.get("name"): uid for uid, n in nodes.items()
+                   if n.get("resource_type") in ("model", "seed", "snapshot")}
+    ctx.failed = [FailedNode(unique_id=uid_by_name.get(a.model, a.model), name=a.model, resource_type="check",
+                             status="fail", message=a.evidence) for a in found]
+    ctx.root_failures = find_root_failures(ctx.failed, ctx.parents)
+    ctx.log_excerpt = "\n".join(a.evidence for a in found)
+    return ctx, ctx.failed
+
+
 def cmd_check(args: argparse.Namespace) -> int:
-    """Run data anomaly checks."""
-    import json
+    """Compare data with its recorded history; report anomalies as five-line symptoms."""
+    if not Path(args.checks).exists():
+        print(f"Checks config not found: {args.checks}", file=sys.stderr)
+        return 2
+    checks = anomalies.load_checks(args.checks)
+    history = anomalies.load_history(args.history)
+    found, errors = anomalies.run_anomaly_checks(
+        checks, anomalies.dbt_query(args.project_dir, args.profiles_dir), history)
+    anomalies.save_history(history, args.history)
 
-    from .anomalies import AnomalyCheck, HistoricalStats, run_anomaly_checks
-
-    # Load checks config
-    checks_path = Path(args.checks)
-    if not checks_path.exists():
-        print(f"Checks config not found: {checks_path}", file=sys.stderr)
-        return 1
-
-    config = json.loads(checks_path.read_text())
-    checks = [AnomalyCheck(**c) for c in config.get("checks", [])]
-
-    # Load historical stats
-    stats: dict[str, HistoricalStats] = {}
-    stats_path = Path(args.stats) if args.stats else None
-    if stats_path and stats_path.exists():
-        stats_data = json.loads(stats_path.read_text())
-        for key, s in stats_data.items():
-            stats[key] = HistoricalStats(
-                model=s["model"],
-                column=s.get("column"),
-                avg_row_count=s["avg_row_count"],
-                stddev_row_count=s.get("stddev_row_count", 0),
-                avg_null_rate=s.get("avg_null_rate"),
-                last_updated=datetime.fromisoformat(s["last_updated"]),
-            )
-
-    anomalies = run_anomaly_checks(checks, args.project_dir, stats, args.profiles_dir)
-
-    if not anomalies:
+    for e in errors:
+        print(f"warning: check could not run: {e}", file=sys.stderr)
+    pending = anomalies.baselines_pending(checks, history)
+    if pending:
+        print("Recording a baseline, not comparing yet: " + ", ".join(pending))
+    if not found:
         print("No anomalies detected.")
-        return 0
+        return 1 if errors else 0
 
-    for a in anomalies:
-        print(f"[{a.severity.upper()}] {a.anomaly_type.value} in {a.model}" +
-              (f".{a.column}" if a.column else ""))
-        print(f"    {a.description}")
-        print(f"    Current: {a.current_value}, Expected: {a.expected_value}")
-        print()
+    ctx, nodes = _anomaly_context(args.project_dir, found)
+    roots = {id(n) for n in ctx.root_failures}
+    related = [n.unique_id for n in nodes if id(n) not in roots]
+    diagnoses = [d for d, n in zip(anomalies.diagnoses_from_anomalies(found), nodes) if id(n) in roots]
+    for d in diagnoses:
+        d.related_failures = related
+    print(report.to_text(_escalate(ctx, diagnoses, args), verbose=args.verbose))
+    return 1
 
-    return 1 if any(a.severity == "high" for a in anomalies) else 0
+
+def _add_agent_args(p: argparse.ArgumentParser) -> None:
+    from .providers.groq import DEFAULT_VERIFY_MODEL
+
+    p.add_argument("--verbose", action="store_true", help="Show all evidence and downstream steps.")
+    p.add_argument("--agent", action="store_true", help="Escalate symptoms and unknowns to the LLM agent.")
+    p.add_argument("--verify", action="store_true", help="Have a second model review agent diagnoses.")
+    p.add_argument("--verify-model", default=os.environ.get("RUNTRIAGE_VERIFY_MODEL", DEFAULT_VERIFY_MODEL),
+                   help="Model for --verify; should differ from the agent's (default: %(default)s).")
+    p.add_argument("--index", default=DEFAULT_INDEX, help="Index written by `runtriage index`.")
+    p.add_argument("--trace", default="traces/last.jsonl", help="Where to write the agent trace.")
 
 
 def main(argv: list[str] | None = None) -> int:
-    from datetime import datetime
-
     p = argparse.ArgumentParser(prog="runtriage", description="Find out why a pipeline run failed.")
     p.add_argument("--version", action="version", version=f"runtriage {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
     d = sub.add_parser("diagnose", help="Diagnose a failed run: a run record (--run) or the last dbt run.")
     d.add_argument("--run", default=None, help="Path to a run record JSON written by an orchestrator adapter.")
-    d.add_argument("--verbose", action="store_true", help="Show all evidence and downstream steps.")
     d.add_argument("--project-dir", default=".", help="dbt project directory (used when --run is not given).")
     d.add_argument("--target-dir", default="target")
     d.add_argument("--log", default=None, help="Path to dbt.log (default: <project>/logs/dbt.log)")
     d.add_argument("--format", choices=["text", "markdown", "json"], default="text")
     d.add_argument("--output", default=None, help="Write the report to a file instead of stdout.")
-    d.add_argument("--agent", action="store_true", help="Escalate unresolved failures to the LLM agent.")
-    d.add_argument("--verify", action="store_true", help="Verify agent diagnoses with a second opinion.")
+    _add_agent_args(d)
     d.set_defaults(func=cmd_diagnose)
 
     b = sub.add_parser("bench", help="Run the failure scenarios and record diagnoses.")
@@ -231,17 +235,19 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--results", default="bench_results.json")
     b.set_defaults(func=cmd_bench)
 
-    i = sub.add_parser("index", help="Sync external sources (Linear, Jira, Notion) and build the search index.")
-    i.add_argument("--output", default=".runtriage/index.json", help="Path to save the index.")
+    i = sub.add_parser("index", help="Sync external sources (Linear, Jira, Notion) into a local search index.")
+    i.add_argument("--output", default=DEFAULT_INDEX, help="Path to save the index.")
     i.add_argument("--incidents", default=None, help="Path to local incident notes directory.")
-    i.add_argument("--embeddings", action="store_true", help="Build embedding index for semantic search.")
+    i.add_argument("--embeddings", action="store_true", help="Also build an embedding index for semantic search.")
     i.set_defaults(func=cmd_index)
 
-    c = sub.add_parser("check", help="Run data anomaly checks (row count drops, null spikes, freshness).")
+    c = sub.add_parser("check", help="Check dbt models for data anomalies against their recorded history.")
     c.add_argument("--checks", default=".runtriage/checks.json", help="Path to checks config file.")
-    c.add_argument("--stats", default=None, help="Path to historical stats file.")
+    c.add_argument("--history", default=".runtriage/history.json",
+                   help="Where measurements are recorded between runs.")
     c.add_argument("--project-dir", default=".", help="dbt project directory.")
     c.add_argument("--profiles-dir", default=None, help="dbt profiles directory.")
+    _add_agent_args(c)
     c.set_defaults(func=cmd_check)
 
     args = p.parse_args(argv)

@@ -1,10 +1,19 @@
 """Base classes for external source connectors."""
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterator
+
+
+def parse_time(value: str | None) -> datetime | None:
+    """Parse an API timestamp. Handles "Z" and Jira's "+0000", which Python 3.10 rejects."""
+    if not value:
+        return None
+    value = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 @dataclass

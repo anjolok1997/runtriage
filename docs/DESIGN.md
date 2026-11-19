@@ -1,6 +1,6 @@
 # runtriage: design
 
-**Status:** living document. Last revised 2026-11-17.
+**Status:** living document. Last revised 2026-11-19.
 **Audience:** engineers evaluating runtriage, and anyone extending it.
 **Scope:** why the system is shaped the way it is. For what it does and how to run it,
 see the [README](../README.md); for module layout, see
@@ -196,14 +196,17 @@ within the same investigation. Raising instead would abort a run over a recovera
 mistake, and would push error handling into the loop, which is the part most likely to be
 rewritten by contributors.
 
-### D7 — Budget checked before every model call *and* every tool call
+### D7 — Hard caps, and never a worse answer than the rules gave
 
-Defaults: 12 steps, 60,000 tokens, $0.25. Exhaustion does not raise out of `run_agent`; it
-degrades to a low-confidence diagnosis built from the rules-layer hint.
+Defaults: 12 tool calls, 60,000 tokens, $0.25. `Toolbox.call()` refuses calls past the step
+cap, and spend is checked before every model call. When a cap is reached the model gets a
+final turn to report what it has. If it still cannot answer — or the provider is down —
+`run_agent` returns the rules-layer result unchanged.
 
 *Why.* Worst-case cost per diagnosis must be knowable before anyone turns this on in CI.
-Degrading rather than raising means a budget ceiling produces a usable, honestly-labelled
-answer instead of a stack trace.
+And an outage or an exhausted budget is not evidence against what the rules layer already
+established, so it must not downgrade it: turning on `--agent` should never make the
+answer worse than leaving it off.
 
 ### D8 — Index retrieval sources ahead of time; never fetch during diagnosis
 
@@ -221,8 +224,10 @@ service to run would be the largest single increase in the cost of adopting this
 ### D9 — Hybrid retrieval, with BM25 as the default and embeddings optional
 
 `knowledge.py` is BM25 and always present. `embeddings.py` adds a local
-sentence-transformers index and a `HybridIndex` that min-max normalises both score sets
-and fuses them.
+sentence-transformers index and a `HybridIndex` that merges the two rankings by
+reciprocal rank fusion. Each ranker applies its own relevance threshold first, so a query
+with nothing relevant still returns nothing; fusing ranks rather than scores avoids
+comparing two scales that have nothing to do with each other.
 
 *Why BM25 first.* This domain is dominated by exact identifiers — `stg_payments`,
 `customer_id`, `RateLimitError`. Lexical search is strictly better at those, and the
@@ -244,30 +249,40 @@ written 18 months ago, or a ticket describing a superficially similar failure, i
 effective way to produce a confident wrong answer. Retrieval is allowed to direct
 attention; it is not allowed to constitute proof.
 
-### D11 — Verification adjusts confidence rather than rewriting the answer
+### D11 — Verification can lower confidence, and nothing else
 
-`eval.py` sends the finished diagnosis to a second pass that returns
-`confirmed`/`plausible`/`doubtful`/`wrong` plus a confidence adjustment.
+`eval.py` sends the finished diagnosis to a second model, which returns
+`confirmed`/`plausible`/`doubtful`/`wrong`. `doubtful` lowers confidence one level and
+`wrong` drops it to low. No verdict raises it, and the verdict is appended to the evidence
+list rather than the five visible lines.
 
-*Why confidence and not content.* Confidence is load-bearing: **D3** and the report layer
-use it to decide whether to print a fix at all. Downgrading an unproven diagnosis is a
-smaller, safer intervention than letting a second model rewrite the first one's reasoning,
-and it keeps the verifier's influence auditable.
+*Why only downward.* Confidence is load-bearing: **D3** and the report layer use it to
+decide whether to print a fix at all. The verifier sees no evidence the agent did not, so
+it has no grounds to promote a diagnosis to the level that unlocks a fix. Lowering an
+unproven diagnosis is a small, auditable intervention; rewriting or promoting it is not.
 
-*Known weakness, see §7.* The verifier currently runs on the same model as the diagnosis.
+*Why a different model.* A second opinion from the same model shares its blind spots. The
+verifier defaults to a different model family (`--verify-model`,
+`RUNTRIAGE_VERIFY_MODEL`). If it cannot run, the diagnosis is left exactly as it was.
 
 ### D12 — Anomalies are triggers, not a second product
 
 A row-count drop, a null-rate spike, a freshness violation and unexpected negative values
-are all meant to enter the same pipeline as a failed run, and produce the same five-line
-output.
+enter the same pipeline as a failed run. `runtriage check` turns each into a low-confidence
+symptom diagnosis, groups them on the dbt lineage graph like any cascade, prints the same
+five lines, and with `--agent` escalates through the same loop.
 
 *Why.* The most damaging data incidents do not crash anything. The pipeline is green and
 the numbers are wrong, and nobody finds out until someone questions a dashboard. But the
-*triage* work is identical once something has drawn attention to a step, so this should be
-a new trigger into one diagnosis path, not a parallel system with its own reporting.
+*triage* work is identical once something has drawn attention to a step, so this is a new
+trigger into one diagnosis path, not a parallel system with its own reporting.
 
-*Partially built, see §7.*
+*Baselines come from the project itself.* Each run records its measurements; a value is
+compared with the median of recent runs once three exist, and a flagged value is not
+recorded, so one bad day cannot become the new normal. The median is deliberately crude:
+it has no notion of weekday or seasonal patterns, and a table that legitimately halves at
+weekends will be flagged. Check queries are built only from validated identifiers and pass
+the same read-only parser as the agent's SQL.
 
 ---
 
@@ -320,7 +335,7 @@ measured is worse than one that admits the gap.
 
 ### Measured
 
-- **43 tests**, 40 passing and 3 skipped pending a dbt environment.
+- **62 tests**, 59 passing and 3 skipped pending a dbt environment.
 - **Signature coverage**: each of the 21 signatures has a test with a realistic error
   string from the relevant engine.
 - **Report length**: enforced by assertion, not inspection (**D4**).
@@ -336,9 +351,14 @@ measured is worse than one that admits the gap.
 
 ### Not measured
 
-- **Agent accuracy.** The loop is implemented and unit-tested against a mock provider. It
-  has not been scored on either demo suite. Every accuracy figure above is the rules layer
-  alone.
+- **Agent accuracy.** The loop is implemented and unit-tested against a scripted provider.
+  It has not been run against a live model, let alone scored on either demo suite. Every
+  accuracy figure above is the rules layer alone.
+- **The connectors, live.** Linear, Jira and Notion are tested against fake HTTP transports
+  that return each API's documented response shape. None has been run against a real
+  workspace.
+- **Anomaly thresholds.** The defaults (half the usual rows, ten points more nulls, three
+  runs of history) are starting points, not tuned values.
 - **Verification quality.** Whether the second pass catches real errors, and how often it
   downgrades correct answers, is unknown.
 - **Retrieval precision and recall.** No labelled query set exists.
@@ -356,17 +376,18 @@ highest-value next piece of work.
 
 ## 7. Known gaps
 
-Current as of 2026-11-17. These are wiring and honesty gaps, not disagreements with the
-design above.
+Current as of 2026-11-19. An earlier revision listed six; four were wiring bugs and are
+fixed (diagnosis now reads the saved index, anomalies now enter the diagnosis path, the
+verifier runs on a different model, and the package metadata is current).
 
 | | Gap | Consequence |
 |---|---|---|
-| **1** | `runtriage index` writes `.runtriage/index.json`, but `cmd_diagnose` builds its index from the dbt manifest and the incidents directory only — it never loads that file. | The Linear, Jira and Notion connectors work and index correctly, but **nothing reads the result during diagnosis yet**. External-source retrieval is not live end to end. |
-| **2** | `cmd_check` detects anomalies and prints them; it does not construct a `RunContext` and enter the diagnosis path. | **D12** is half-built. Anomalies are detected, not triaged. |
-| **3** | `cmd_diagnose` passes the same `GroqProvider` instance to `run_agent` and to `verify_diagnosis`. | The verifier shares the diagnosis model, so its errors correlate with the ones it is meant to catch. A different model — ideally a different family — is the point of **D11**. |
+| **1** | Nothing that talks to an outside service has been run against it: the Groq provider, the verifier, and the Linear, Jira and Notion connectors are tested offline only. | Request and response shapes are checked; authentication, rate limits, pagination at scale and real model behaviour are not. Expect first-contact fixes. |
+| **2** | The default verifier model id (`openai/gpt-oss-120b`) and the Groq price table are hardcoded and were not checked against the live service. | If the model id is not available, verification reports that it could not run and changes nothing. Costs for models missing from the table are estimated at the default rate, so the dollar cap is approximate; the token and step caps are exact. |
+| **3** | The embedding path has never been exercised: the fusion logic is tested with a stand-in ranker, `EmbeddingIndex` itself is not. | `--embeddings` may need fixes on first use. Keyword search does not depend on it. |
 | **4** | The Airflow adapter is tested only against stand-in objects. | Unproven against a real Airflow install. The test says so in its docstring. |
 | **5** | `Toolbox.no_data` defaults to `False`. | Row values reach the provider by default. Defensible for a local developer tool, wrong for CI against production. |
-| **6** | `__version__` is `0.1.0` while the README says v0.2, and the `__init__` docstring still says "why a **dbt** run failed". | Stale metadata, from before the core was made orchestrator-neutral. |
+| **6** | Anomaly checks only work on dbt projects, and only look at whole tables. | No checks for Dagster or Airflow steps that are not dbt models; no per-partition or per-day comparison. |
 
 ---
 
@@ -405,4 +426,5 @@ Where to add things, and the contract each must honour.
 
 The two invariants worth protecting when extending anything: **nothing below the run record
 may learn the name of an orchestrator**, and **no new path may reach a model or a database
-without passing `Toolbox.call()`**.
+without passing the guardrails** — `Toolbox.call()` for the agent, the same read-only parser
+for anomaly checks.

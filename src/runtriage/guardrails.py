@@ -49,9 +49,13 @@ class Budget:
         self.cost_usd += cost_usd
 
     def step(self) -> None:
-        self.steps += 1
-        if self.steps > self.max_steps:
+        """Charge one tool call."""
+        if self.steps >= self.max_steps:  # a refused call is not a step taken
             raise GuardrailError(f"Step limit reached ({self.max_steps}). Report what you have.")
+        self.steps += 1
+        self.check_spend()
+
+    def check_spend(self) -> None:
         if self.tokens > self.max_tokens:
             raise GuardrailError(f"Token budget reached ({self.max_tokens}). Report what you have.")
         if self.cost_usd > self.max_cost_usd:

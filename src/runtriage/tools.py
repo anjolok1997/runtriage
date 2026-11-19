@@ -15,7 +15,7 @@ import sqlglot
 from sqlglot import exp
 
 from .guardrails import Budget, GuardrailError, check_read_only_sql
-from .knowledge import BM25Index
+from .knowledge import SearchIndex
 from .models import RunContext
 
 JINJA_REF = re.compile(r"\{\{\s*(ref|source)\([^{}]*\)\s*\}\}")
@@ -24,7 +24,7 @@ JINJA_REF = re.compile(r"\{\{\s*(ref|source)\([^{}]*\)\s*\}\}")
 @dataclass
 class Toolbox:
     ctx: RunContext
-    index: BM25Index
+    index: SearchIndex
     budget: Budget
     profiles_dir: str | None = None
     no_data: bool = False  # only aggregate queries: row values never reach the model
@@ -114,8 +114,8 @@ class Toolbox:
     def search_knowledge(self, query: str, kind: str | None = None) -> str:
         hits = self.index.search(query, k=3, kind=kind)
         if not hits:
-            return "No relevant documents found. Try exact table or column names, or the other kind."
-        return "\n\n".join(f"[{c.kind}] {c.source} (score {s:.1f})\n{c.text[:1200]}" for c, s in hits)
+            return "No relevant documents found. Try exact table or column names, or another kind."
+        return "\n\n".join(f"[{c.kind}] {c.source}\n{c.text[:1200]}" for c, _ in hits)
 
     # ---------- registry ----------
     def registry(self) -> dict[str, Callable[..., str]]:
@@ -157,6 +157,6 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "base": {"type": "string"}}}},
     {"name": "run_sql", "description": "Run ONE read-only SELECT through dbt. Use {{ ref('model') }} to reference models. Results are row-limited.",
      "parameters": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},
-    {"name": "search_knowledge", "description": "Search model documentation and past incident notes. kind='model_doc' or 'incident' to filter.",
-     "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["model_doc", "incident"]}}, "required": ["query"]}},
+    {"name": "search_knowledge", "description": "Search model documentation, past incident notes and indexed tickets and pages. Optionally filter by kind.",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["model_doc", "incident", "linear", "jira", "notion"]}}, "required": ["query"]}},
 ]

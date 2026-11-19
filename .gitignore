@@ -15,3 +15,4 @@ demo_dbt/.user.yml
 run.json
 runtriage-v0.1.zip
 .venv/
+.runtriage/

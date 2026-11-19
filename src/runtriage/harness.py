@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -80,6 +80,9 @@ def parse_final_answer(text: str) -> Diagnosis:
     if start == -1 or end == -1:
         raise ValueError("No JSON object in the final answer.")
     data = json.loads(text[start:end + 1])
+    missing = [key for key in ("failure_type", "summary") if not data.get(key)]
+    if missing:
+        raise ValueError(f"The final answer is missing: {', '.join(missing)}.")
     return Diagnosis(
         failure_type=FailureType(data["failure_type"]),
         model=data.get("model"),
@@ -108,10 +111,11 @@ def run_agent(toolbox: Toolbox, provider: LLMProvider, trace: Trace, hint: Diagn
     max_retries_for_parse = 1
     parse_retries = 0
 
-    while True:
-        # Check budget before calling the model
+    # Steps count tool calls. Two turns beyond the cap let the model answer after a
+    # refused call tells it to report, without letting it loop forever.
+    for _ in range(toolbox.budget.max_steps + 2):
         try:
-            toolbox.budget.step()
+            toolbox.budget.check_spend()
         except GuardrailError as e:
             trace.log("budget_exceeded", reason=str(e))
             return _fallback_diagnosis(toolbox, hint, str(e))
@@ -146,6 +150,8 @@ def run_agent(toolbox: Toolbox, provider: LLMProvider, trace: Trace, hint: Diagn
         if response.text:
             try:
                 diagnosis = parse_final_answer(response.text)
+                if hint:
+                    diagnosis.related_failures = hint.related_failures
                 diagnosis.cost_usd = toolbox.budget.cost_usd
                 diagnosis.steps = toolbox.budget.steps
                 trace.log("diagnosis", diagnosis=diagnosis.to_dict())
@@ -162,24 +168,18 @@ def run_agent(toolbox: Toolbox, provider: LLMProvider, trace: Trace, hint: Diagn
         # Empty response
         return _fallback_diagnosis(toolbox, hint, "Model returned empty response")
 
+    trace.log("budget_exceeded", reason="turn limit")
+    return _fallback_diagnosis(toolbox, hint, "the model did not answer within its step budget")
+
 
 def _fallback_diagnosis(toolbox: Toolbox, hint: Diagnosis | None, reason: str) -> Diagnosis:
-    """Return a low-confidence diagnosis when the agent cannot complete."""
+    """When the agent cannot finish, keep what the rules layer already established.
+
+    A model outage or an exhausted budget is not evidence against the rules result,
+    so it is returned as it was, with the spend recorded.
+    """
     if hint:
-        return Diagnosis(
-            failure_type=hint.failure_type,
-            model=hint.model,
-            column=hint.column,
-            summary=f"{hint.summary} (Agent could not confirm: {reason})",
-            evidence=hint.evidence,
-            suggested_fix=hint.suggested_fix,
-            confidence=Confidence.LOW,
-            source="agent",
-            needs_agent=False,
-            related_failures=hint.related_failures,
-            cost_usd=toolbox.budget.cost_usd,
-            steps=toolbox.budget.steps,
-        )
+        return replace(hint, cost_usd=toolbox.budget.cost_usd, steps=toolbox.budget.steps)
     return Diagnosis(
         failure_type=FailureType.UNKNOWN,
         model=None,
