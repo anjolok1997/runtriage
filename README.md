@@ -27,6 +27,7 @@ $ runtriage diagnose --run run.json
 | **Verification** | A second, different model reviews the agent's diagnosis and can lower its confidence | One extra model call |
 | **RAG** | Search Linear, Jira, Notion, and incident notes for historical context | Free (local index) |
 | **Anomaly detection** | Flags row count drops, null spikes, stale data and negative values against the project's own history | Free (SQL queries) |
+| **MCP server** | Lets coding assistants (Claude Code, Cursor) call diagnose, search and check as tools | Free (local) |
 
 ## Design principles
 
@@ -121,6 +122,33 @@ The index is stored locally (`.runtriage/index.json`, git-ignored) and `diagnose
 reads it from there, so retrieval makes no network calls during diagnosis. `--embeddings`
 needs `pip install "runtriage[embeddings]"`; without it, search is keyword-only.
 
+## Use it from your coding assistant (MCP)
+
+`runtriage mcp` serves three tools over stdio, so an assistant can answer "why did last
+night's run fail?" itself:
+
+| Tool | What it does | Writes anything? |
+|------|--------------|------------------|
+| `diagnose_run` | Five-line diagnosis of a run record, or of the last dbt run. `use_agent` and `verify` work as on the CLI. | Only the agent trace, under `.runtriage/traces/` |
+| `search_knowledge` | Searches model docs, incident notes and the indexed Linear, Jira and Notion documents | No |
+| `check_data` | Runs the anomaly checks | Only with `record_history: true` |
+
+```bash
+pip install "runtriage[mcp]"
+
+# Claude Code, from your data project's directory
+claude mcp add runtriage -- runtriage mcp
+```
+
+Other assistants take the same command, `runtriage mcp`, in their MCP server config.
+Relative paths in tool arguments resolve against the directory the server starts in.
+
+If you also connect Linear's or Jira's own MCP server, the assistant can use both: find
+the cause with runtriage, then look up or draft the ticket with your tracker's tools.
+runtriage itself never writes to a tracker. Headless runs (CI, orchestrator hooks) keep
+using `runtriage index` with API keys, because tracker MCP servers usually need a browser
+login.
+
 ## Anomaly detection
 
 Some of the worst incidents fail nothing: the run is green and the data is wrong.
@@ -179,6 +207,9 @@ runtriage index [OPTIONS]
   --output PATH       Index output path (default: .runtriage/index.json)
   --incidents DIR     Local incident notes directory
   --embeddings        Build embedding index for semantic search
+
+runtriage mcp
+  Serve diagnose_run, search_knowledge and check_data as MCP tools over stdio
 
 runtriage bench [OPTIONS]
   --scenarios DIR     Failure scenarios directory
@@ -352,7 +383,8 @@ src/runtriage/
 │   └── groq.py        # Groq: Llama and Mixtral, with per-token cost accounting
 ├── report.py          # The five-line report in text, markdown and json
 ├── bench.py           # Inject failures into the demo project and record results
-└── cli.py             # diagnose, index, check, bench
+├── mcp_server.py      # The same tools for coding assistants, over MCP
+└── cli.py             # diagnose, index, check, mcp, bench
 ```
 
 ## Contributing
@@ -369,6 +401,7 @@ pip install -e ".[dev]"            # core + tests
 pip install dagster                # for Dagster demo tests
 pip install dbt-core dbt-duckdb    # for dbt demo tests
 pip install sentence-transformers  # for embedding search
+pip install "mcp>=2.3,<3"          # for the MCP server tests
 python -m pytest
 ```
 

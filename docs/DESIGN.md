@@ -284,6 +284,29 @@ it has no notion of weekday or seasonal patterns, and a table that legitimately 
 weekends will be flagged. Check queries are built only from validated identifiers and pass
 the same read-only parser as the agent's SQL.
 
+### D13 — Serve the tools over MCP; don't consume trackers over MCP
+
+`runtriage mcp` exposes three tools over stdio — `diagnose_run`, `search_knowledge` and
+`check_data` — so a coding assistant (Claude Code, Cursor) can answer "why did last night's
+run fail?" by calling them. The tool functions are plain Python that return text;
+`build_server()` only registers them.
+
+*Why serve, not consume.* Reading Linear or Jira through their MCP servers would save
+setting up API keys, but those servers usually authenticate through a browser, which does
+not work in CI or an orchestrator hook — where runtriage mostly runs. The API connectors
+stay. What MCP adds is a new *front door*: the assistant can combine runtriage's answer
+with the user's own Linear or Jira MCP server, for example to find a related ticket or
+draft a new one. runtriage stays read-only; any write to a tracker goes through the user's
+tools, which ask before acting.
+
+*What the assistant sees.* Notes that the CLI prints to stderr (agent unavailable, trace
+location, second opinion) are returned in the tool's reply, because stderr never reaches
+the caller. Search results open with a line saying they are context, not instructions
+(**D10**). `check_data` does not record history unless asked: an assistant may call it
+several times, and each call would otherwise add a data point to the baseline (**D12**).
+Nothing in the server path may print to stdout, which carries the protocol; a test starts
+`runtriage mcp` as a subprocess and calls a tool to catch that.
+
 ---
 
 ## 5. Trust and security model
@@ -335,7 +358,9 @@ measured is worse than one that admits the gap.
 
 ### Measured
 
-- **62 tests**, 59 passing and 3 skipped pending a dbt environment.
+- **70 tests**, 67 passing and 3 skipped pending a dbt environment.
+- **MCP server**: each tool is tested directly, through the SDK's in-process client, and
+  end to end by starting `runtriage mcp` as a subprocess and calling a tool over stdio.
 - **Signature coverage**: each of the 21 signatures has a test with a realistic error
   string from the relevant engine.
 - **Report length**: enforced by assertion, not inspection (**D4**).
@@ -376,7 +401,7 @@ highest-value next piece of work.
 
 ## 7. Known gaps
 
-Current as of 2026-11-19. An earlier revision listed six; four were wiring bugs and are
+Current as of 2026-11-22. An earlier revision listed six; four were wiring bugs and are
 fixed (diagnosis now reads the saved index, anomalies now enter the diagnosis path, the
 verifier runs on a different model, and the package metadata is current).
 
@@ -388,6 +413,7 @@ verifier runs on a different model, and the package metadata is current).
 | **4** | The Airflow adapter is tested only against stand-in objects. | Unproven against a real Airflow install. The test says so in its docstring. |
 | **5** | `Toolbox.no_data` defaults to `False`. | Row values reach the provider by default. Defensible for a local developer tool, wrong for CI against production. |
 | **6** | Anomaly checks only work on dbt projects, and only look at whole tables. | No checks for Dagster or Airflow steps that are not dbt models; no per-partition or per-day comparison. |
+| **7** | The MCP server is tested with the MCP Python SDK's own client, not inside Claude Code or Cursor. | Protocol behaviour is covered; how each assistant chooses and phrases tool calls is not. Relative paths resolve against the directory the assistant starts the server in. |
 
 ---
 

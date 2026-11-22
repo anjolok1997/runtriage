@@ -5,6 +5,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from typing import Callable
 
 from . import __version__, anomalies, report, rules
 from .adapters.dbt import collect
@@ -22,7 +23,11 @@ def _make_provider(model: str | None = None):
     return GroqProvider(model) if model else GroqProvider()
 
 
-def _knowledge(ctx: RunContext, index_path: str) -> SearchIndex:
+def _stderr(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
+def _knowledge(ctx: RunContext, index_path: str, note: Callable[[str], None] = _stderr) -> SearchIndex:
     """Everything the agent may search: model docs, local incident notes, and the saved index."""
     chunks = gather_chunks(ctx.manifest, Path(ctx.project_dir) / "incidents", load_chunks(index_path))
     bm25 = BM25Index(chunks)
@@ -34,12 +39,15 @@ def _knowledge(ctx: RunContext, index_path: str) -> SearchIndex:
 
         return HybridIndex(bm25, EmbeddingIndex(chunks, embeddings_dir))
     except Exception as e:
-        print(f"warning: embeddings unavailable ({e}); using keyword search only.", file=sys.stderr)
+        note(f"warning: embeddings unavailable ({e}); using keyword search only.")
         return bm25
 
 
-def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namespace) -> list[Diagnosis]:
-    """Hand symptoms and unknowns to the agent, then optionally to a second model."""
+def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namespace,
+              note: Callable[[str], None] = _stderr) -> list[Diagnosis]:
+    """Hand symptoms and unknowns to the agent, then optionally to a second model.
+
+    Notes go to `note` (stderr for the CLI; the MCP server collects them into its reply)."""
     if not args.agent or not any(d.needs_agent for d in diagnoses):
         return diagnoses
     from .eval import apply_verification, verify_diagnosis
@@ -49,32 +57,31 @@ def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namesp
     try:
         provider = _make_provider()
     except ValueError as e:
-        print(f"note: --agent requested but unavailable ({e}); showing rules-layer results.", file=sys.stderr)
+        note(f"note: agent requested but unavailable ({e}); showing rules-layer results.")
         return diagnoses
 
-    index = _knowledge(ctx, args.index)
+    index = _knowledge(ctx, args.index, note)
     trace = Trace(args.trace)
     diagnoses = [run_agent(Toolbox(ctx=ctx, index=index, budget=Budget()), provider, trace, hint=d)
                  if d.needs_agent else d for d in diagnoses]
     unfinished = [d.model for d in diagnoses if d.needs_agent]
     if unfinished:
-        print(f"note: the agent could not finish for {', '.join(map(str, unfinished))}; "
-              "keeping the rules-layer result.", file=sys.stderr)
-    print(f"note: agent trace written to {args.trace}", file=sys.stderr)
+        note(f"note: the agent could not finish for {', '.join(map(str, unfinished))}; "
+             "keeping the rules-layer result.")
+    note(f"note: agent trace written to {args.trace}")
 
     if args.verify:
         # A second opinion from the same model would share its mistakes.
         try:
             verifier = _make_provider(args.verify_model)
         except ValueError as e:
-            print(f"note: --verify unavailable ({e}).", file=sys.stderr)
+            note(f"note: verification unavailable ({e}).")
             return diagnoses
         verified = []
         for d in diagnoses:
             if d.source == "agent":
                 result = verify_diagnosis(d, ctx, verifier)
-                print(f"note: second opinion on {d.model} ({args.verify_model}): {result.verdict} - {result.reason}",
-                      file=sys.stderr)
+                note(f"note: second opinion on {d.model} ({args.verify_model}): {result.verdict} - {result.reason}")
                 d = apply_verification(d, result)
             verified.append(d)
         diagnoses = verified
@@ -172,25 +179,31 @@ def _anomaly_context(project_dir: str, found: list[anomalies.Anomaly]) -> tuple[
     return ctx, ctx.failed
 
 
-def cmd_check(args: argparse.Namespace) -> int:
-    """Compare data with its recorded history; report anomalies as five-line symptoms."""
+def run_checks(args: argparse.Namespace, record_history: bool = True,
+               note: Callable[[str], None] = _stderr) -> tuple[int, str]:
+    """Compare data with its recorded history. Returns (exit code, report text).
+
+    With record_history=False the measurements are compared but not saved, so asking
+    twice (as an assistant might) does not add a second data point to the baseline."""
     if not Path(args.checks).exists():
-        print(f"Checks config not found: {args.checks}", file=sys.stderr)
-        return 2
+        note(f"Checks config not found: {args.checks}")
+        return 2, ""
     checks = anomalies.load_checks(args.checks)
     history = anomalies.load_history(args.history)
     found, errors = anomalies.run_anomaly_checks(
         checks, anomalies.dbt_query(args.project_dir, args.profiles_dir), history)
-    anomalies.save_history(history, args.history)
+    if record_history:
+        anomalies.save_history(history, args.history)
 
     for e in errors:
-        print(f"warning: check could not run: {e}", file=sys.stderr)
+        note(f"warning: check could not run: {e}")
+    out = []
     pending = anomalies.baselines_pending(checks, history)
     if pending:
-        print("Recording a baseline, not comparing yet: " + ", ".join(pending))
+        out.append("Recording a baseline, not comparing yet: " + ", ".join(pending))
     if not found:
-        print("No anomalies detected.")
-        return 1 if errors else 0
+        out.append("No anomalies detected.")
+        return (1 if errors else 0), "\n".join(out)
 
     ctx, nodes = _anomaly_context(args.project_dir, found)
     roots = {id(n) for n in ctx.root_failures}
@@ -198,8 +211,26 @@ def cmd_check(args: argparse.Namespace) -> int:
     diagnoses = [d for d, n in zip(anomalies.diagnoses_from_anomalies(found), nodes) if id(n) in roots]
     for d in diagnoses:
         d.related_failures = related
-    print(report.to_text(_escalate(ctx, diagnoses, args), verbose=args.verbose))
-    return 1
+    out.append(report.to_text(_escalate(ctx, diagnoses, args, note), verbose=args.verbose))
+    return 1, "\n".join(out)
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    """Compare data with its recorded history; report anomalies as five-line symptoms."""
+    code, text = run_checks(args)
+    if text:
+        print(text)
+    return code
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    try:
+        from .mcp_server import serve
+    except ImportError:
+        print('The MCP server needs the mcp package: pip install "runtriage[mcp]"', file=sys.stderr)
+        return 2
+    serve()
+    return 0
 
 
 def _add_agent_args(p: argparse.ArgumentParser) -> None:
@@ -249,6 +280,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--profiles-dir", default=None, help="dbt profiles directory.")
     _add_agent_args(c)
     c.set_defaults(func=cmd_check)
+
+    m = sub.add_parser("mcp", help="Serve diagnose, search and check as MCP tools over stdio (for coding assistants).")
+    m.set_defaults(func=cmd_mcp)
 
     args = p.parse_args(argv)
     return args.func(args)
