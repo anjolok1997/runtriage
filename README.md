@@ -4,7 +4,7 @@
 
 > **Status: v0.2**
 > - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, anomaly checks, GitHub Action.
-> - **Built, tested offline only:** the agent loop and model providers (Groq, Gemini, Ollama, OpenRouter, any OpenAI-compatible endpoint), the second-opinion verifier, the MCP server, and the Linear, Jira and Notion connectors. Their tests use scripted model replies and recorded API response shapes; none has been run against the live service yet.
+> - **Built, tested offline only:** the agent loop and model providers (Groq, Gemini, Claude, Ollama, OpenRouter, any OpenAI-compatible endpoint), the second-opinion verifier, the MCP server, and the Linear, Jira and Notion connectors. Their tests use scripted model replies and recorded API response shapes; none has been run against the live service yet.
 > - **Sketch only:** Airflow adapter (unit-tested, not run against real Airflow).
 > - **Optional:** embedding search (`pip install "runtriage[embeddings]"`).
 
@@ -102,6 +102,7 @@ runtriage diagnose --run run.json --agent --verify
 |------|-----|-------|
 | `groq:llama-3.3-70b-versatile` | `GROQ_API_KEY` | The default |
 | `gemini:<model>` | `GEMINI_API_KEY` | Google AI Studio key; name the model, there is no default |
+| `anthropic:<model>` | `ANTHROPIC_API_KEY` | Claude, through Anthropic's own API; needs `pip install "runtriage[anthropic]"`; name the model |
 | `ollama:<model>` | none | Runs on your machine; nothing leaves it |
 | `openrouter:<vendor>/<model>` | `OPENROUTER_API_KEY` | One key for many vendors |
 | `custom:<model>` | `RUNTRIAGE_API_KEY` (optional) | Set `RUNTRIAGE_BASE_URL` to your endpoint |
@@ -115,6 +116,11 @@ runtriage diagnose --run run.json --agent --verify
 
 A model from another vendor is the most independent second opinion: it shares fewer of
 the agent's blind spots than a second model from the same provider.
+
+Except for Groq, which is the default so existing setups keep working, runtriage never
+picks a model for you: which one is worth its cost depends on your failures and budget.
+Watch the cap when choosing a large model: the agent stops at $0.25 per diagnosis by
+default, and a full 60k-token run on the priciest models comes close to it.
 
 **GitHub Actions:** see [`examples/dbt-ci-with-runtriage.yml`](examples/dbt-ci-with-runtriage.yml)
 and [`action.yml`](action.yml). The rules layer needs no secrets, so it also works on pull
@@ -246,6 +252,7 @@ runtriage bench [OPTIONS]
 | `RUNTRIAGE_VERIFY_MODEL` | `--verify` | (optional) Spec for the second opinion; keep it different from the agent's |
 | `GROQ_API_KEY` | Groq | Groq API key |
 | `GEMINI_API_KEY` | Gemini | Google AI Studio API key |
+| `ANTHROPIC_API_KEY` | Claude | Anthropic API key (an `ant auth login` profile also works) |
 | `OPENROUTER_API_KEY` | OpenRouter | OpenRouter API key |
 | `RUNTRIAGE_BASE_URL`, `RUNTRIAGE_API_KEY` | `custom:` | Your own OpenAI-compatible endpoint |
 | `LINEAR_API_KEY` | Linear RAG | Linear API key |
@@ -406,6 +413,7 @@ src/runtriage/
 │   └── notion.py      # Notion pages, blocks flattened to markdown-ish text
 ├── providers/         # LLM backends implementing the LLMProvider protocol
 │   ├── openai_compat.py # Any OpenAI-compatible endpoint: Groq, Gemini, Ollama, OpenRouter, custom
+│   ├── anthropic.py   # Claude through Anthropic's Messages API and SDK
 │   └── groq.py        # The default provider, kept as a named class
 ├── report.py          # The five-line report in text, markdown and json
 ├── bench.py           # Inject failures into the demo project and record results
@@ -433,7 +441,6 @@ python -m pytest
 
 ## Roadmap
 
-- [ ] Native Anthropic provider (OpenAI itself works through `custom:` with `RUNTRIAGE_BASE_URL`)
 - [ ] Read runs from deployed Dagster/Airflow instances
 - [ ] Slack and PagerDuty notifiers
 - [ ] GitHub connector for RAG

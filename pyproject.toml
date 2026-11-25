@@ -21,6 +21,7 @@ dbt = ["dbt-core>=1.10", "dbt-duckdb>=1.9"]
 dagster = ["dagster>=1.13"]
 embeddings = ["sentence-transformers>=3"]
 mcp = ["mcp>=2.3,<3"]
+anthropic = ["anthropic>=2.14,<3"]
 
 [project.scripts]
 runtriage = "runtriage.cli:main"

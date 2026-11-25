@@ -45,7 +45,7 @@ PRICING = {
 def parse_spec(spec: str) -> tuple[str, str | None]:
     """'gemini:x' -> ('gemini', 'x'); 'ollama:llama3.1:8b' keeps the model's colon; 'x' -> ('groq', 'x')."""
     prefix, sep, rest = spec.partition(":")
-    if prefix in ENDPOINTS:
+    if prefix in ENDPOINTS or prefix == "anthropic":
         return prefix, rest or None
     return "groq", spec
 
@@ -61,6 +61,8 @@ class OpenAICompatProvider(LLMProvider):
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
+        # Keys starting with "_" are runtriage's own (e.g. another provider's "_native" copy).
+        messages = [{k: v for k, v in m.items() if not k.startswith("_")} for m in messages]
         payload: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0.1, "max_tokens": 4096}
         if tools:
             payload["tools"] = [{"type": "function", "function": {
@@ -93,8 +95,14 @@ class OpenAICompatProvider(LLMProvider):
         )
 
 
-def make_provider(spec: str, api_key: str | None = None, client: httpx.Client | None = None) -> OpenAICompatProvider:
+def make_provider(spec: str, api_key: str | None = None, client: Any = None) -> LLMProvider:
     provider, model = parse_spec(spec)
+    if provider == "anthropic":  # not OpenAI-compatible: its own Messages API and SDK
+        if not model:
+            raise ValueError("anthropic has no default model; use anthropic:<model>")
+        from .anthropic import AnthropicProvider
+
+        return AnthropicProvider(model, api_key=api_key, client=client)
     ep = ENDPOINTS[provider]
     model = model or ep.default_model
     if not model:

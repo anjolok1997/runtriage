@@ -59,6 +59,9 @@ class LLMResponse:
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
+    # The provider's own copy of the reply (e.g. Claude's content blocks, which must be sent
+    # back unchanged). Stored on the assistant message as "_native"; other providers drop it.
+    native: Any = None
 
 
 class Trace:
@@ -93,6 +96,12 @@ def parse_final_answer(text: str) -> Diagnosis:
         confidence=Confidence(data.get("confidence", "low")),
         source="agent",
     )
+
+
+def _assistant(response: LLMResponse, message: dict[str, Any]) -> dict[str, Any]:
+    if response.native is not None:
+        message["_native"] = response.native
+    return message
 
 
 def run_agent(toolbox: Toolbox, provider: LLMProvider, trace: Trace, hint: Diagnosis | None = None) -> Diagnosis:
@@ -134,11 +143,11 @@ def run_agent(toolbox: Toolbox, provider: LLMProvider, trace: Trace, hint: Diagn
         # Handle tool calls
         if response.tool_calls:
             # Add assistant message with tool calls
-            messages.append({
+            messages.append(_assistant(response, {
                 "role": "assistant",
                 "content": response.text,
                 "tool_calls": [{"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}} for tc in response.tool_calls],
-            })
+            }))
             # Execute each tool and append results
             for tc in response.tool_calls:
                 result = toolbox.call(tc.name, tc.arguments)
@@ -160,7 +169,7 @@ def run_agent(toolbox: Toolbox, provider: LLMProvider, trace: Trace, hint: Diagn
                 parse_retries += 1
                 trace.log("parse_error", error=str(e), retry=parse_retries)
                 if parse_retries <= max_retries_for_parse:
-                    messages.append({"role": "assistant", "content": response.text})
+                    messages.append(_assistant(response, {"role": "assistant", "content": response.text}))
                     messages.append({"role": "user", "content": f"Your response was not valid JSON matching the schema: {e}\n\nPlease respond ONLY with the JSON diagnosis object."})
                     continue
                 return _fallback_diagnosis(toolbox, hint, f"Could not parse final answer: {e}")
