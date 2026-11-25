@@ -342,15 +342,19 @@ The residual risk is a **wrong diagnosis**, not data loss or exfiltration via th
 That is the right shape of residual risk, but it is not zero: a confident wrong fix can
 cause an engineer to do damage by hand.
 
-**Known gap.** Retrieved text is not currently delimited or explicitly marked untrusted in
-the prompt, beyond **D10**'s "documents suggest hypotheses" framing. Fencing retrieved
-chunks and naming them as untrusted data is a cheap improvement and is open work.
+Retrieved text reaches the agent fenced in `<document>` tags under a line naming it as
+untrusted data, and any `<document` or `</document>` inside a chunk is escaped so a
+document cannot close its own fence and pose as instructions. Fencing raises the bar; it
+does not make injection impossible, which is why **D10** still forbids confirming a
+diagnosis from a document alone.
 
 **Secret leakage into a third-party model.** Logs and query results are sent to the
 provider. Error messages and sampled rows can contain credentials, tokens and personal
-data. Partial mitigation exists: `Toolbox.no_data` restricts `run_sql` to aggregate
-queries, so individual row values never reach the model. It is **off by default**, which is
-the convenient choice rather than the safe one — see §8.
+data. `Toolbox.no_data` restricts `run_sql` to aggregate queries, so individual row values
+never reach the model. It is **on automatically in CI** (when `CI` is set, as GitHub
+Actions, GitLab and most runners do) and off on a laptop, where rows help the agent spot a
+bad value. `--no-data` / `--allow-data` or `RUNTRIAGE_NO_DATA=1|0` override the detection.
+Log excerpts still reach the model in both modes.
 
 **Accidental writes.** Addressed by **D5**, and by the recommendation to run as a read-only
 database role.
@@ -417,7 +421,7 @@ verifier runs on a different model, and the package metadata is current).
 | **2** | The default verifier model id (`openai/gpt-oss-120b`) and the Groq price table are hardcoded and were not checked against the live service. Gemini, OpenRouter and custom endpoints have no price table at all; their cost is estimated at a flat $1 / $4 per million input / output tokens. Claude models missing from its table (cached 2026-11-03) are charged at the Opus rate. | If the model id is not available, verification reports that it could not run and changes nothing. Costs for models missing from the table are estimated at the default rate, so the dollar cap is approximate; the token and step caps are exact. |
 | **3** | The embedding path has never been exercised: the fusion logic is tested with a stand-in ranker, `EmbeddingIndex` itself is not. | `--embeddings` may need fixes on first use. Keyword search does not depend on it. |
 | **4** | The Airflow adapter is tested only against stand-in objects. | Unproven against a real Airflow install. The test says so in its docstring. |
-| **5** | `Toolbox.no_data` defaults to `False`. | Row values reach the provider by default. Defensible for a local developer tool, wrong for CI against production. |
+| **5** | Row data is hidden only when a CI environment is detected (or requested). | A scheduled job outside CI against production, with no `CI` variable, still sends rows unless `RUNTRIAGE_NO_DATA=1` is set. |
 | **6** | Anomaly checks only work on dbt projects, and only look at whole tables. | No checks for Dagster or Airflow steps that are not dbt models; no per-partition or per-day comparison. |
 | **7** | The MCP server is tested with the MCP Python SDK's own client, not inside Claude Code or Cursor. | Protocol behaviour is covered; how each assistant chooses and phrases tool calls is not. Relative paths resolve against the directory the assistant starts the server in. |
 
@@ -425,9 +429,9 @@ verifier runs on a different model, and the package metadata is current).
 
 ## 8. Open questions
 
-1. **Should `no_data` default to on?** Safer, and degrades the agent's ability to spot a
-   bad value — which is the whole point of several scenarios. Possibly the default should
-   depend on whether a CI environment is detected.
+1. **Should `no_data` be on everywhere, not just in CI?** Now on automatically in CI. On
+   everywhere would be safer still, and would degrade the agent's ability to spot a bad
+   value — which is the whole point of several scenarios. Unmeasured either way.
 2. **How should recurrence be surfaced?** "Seen twice before; last fix: raised the
    Fivetran timeout" is plausibly the most valuable line the tool could print, and it needs
    a notion of incident identity across runs that does not exist yet.

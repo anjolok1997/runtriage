@@ -229,6 +229,8 @@ Agent options, for diagnose and check:
   --index PATH        Index to search (default: .runtriage/index.json)
   --trace PATH        Agent trace file (default: traces/last.jsonl)
   --verbose           Show all evidence and downstream steps
+  --no-data           Never send row values to the model (default when CI is set)
+  --allow-data        Send row values even in CI
 
 runtriage index [OPTIONS]
   --output PATH       Index output path (default: .runtriage/index.json)
@@ -253,6 +255,7 @@ runtriage bench [OPTIONS]
 | `GROQ_API_KEY` | Groq | Groq API key |
 | `GEMINI_API_KEY` | Gemini | Google AI Studio API key |
 | `ANTHROPIC_API_KEY` | Claude | Anthropic API key (an `ant auth login` profile also works) |
+| `RUNTRIAGE_NO_DATA` | `--agent` | (optional) `1` hides row values from the model, `0` allows them; default: hidden when `CI` is set |
 | `OPENROUTER_API_KEY` | OpenRouter | OpenRouter API key |
 | `RUNTRIAGE_BASE_URL`, `RUNTRIAGE_API_KEY` | `custom:` | Your own OpenAI-compatible endpoint |
 | `LINEAR_API_KEY` | Linear RAG | Linear API key |

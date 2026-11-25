@@ -53,7 +53,7 @@ def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namesp
         return diagnoses
     from .eval import apply_verification, verify_diagnosis
     from .harness import Trace, run_agent
-    from .tools import Toolbox
+    from .tools import Toolbox, resolve_no_data
 
     try:
         provider = _make_provider()
@@ -63,7 +63,10 @@ def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namesp
 
     index = _knowledge(ctx, args.index, note)
     trace = Trace(args.trace)
-    diagnoses = [run_agent(Toolbox(ctx=ctx, index=index, budget=Budget()), provider, trace, hint=d)
+    no_data = resolve_no_data(getattr(args, "no_data", None))
+    if no_data:
+        note("note: row data hidden from the model (CI detected or --no-data); only aggregate queries run.")
+    diagnoses = [run_agent(Toolbox(ctx=ctx, index=index, budget=Budget(), no_data=no_data), provider, trace, hint=d)
                  if d.needs_agent else d for d in diagnoses]
     unfinished = [d.model for d in diagnoses if d.needs_agent]
     if unfinished:
@@ -244,6 +247,11 @@ def _add_agent_args(p: argparse.ArgumentParser) -> None:
                    help="Model for --verify; should differ from the agent's (default: %(default)s).")
     p.add_argument("--index", default=DEFAULT_INDEX, help="Index written by `runtriage index`.")
     p.add_argument("--trace", default="traces/last.jsonl", help="Where to write the agent trace.")
+    data = p.add_mutually_exclusive_group()
+    data.add_argument("--no-data", dest="no_data", action="store_const", const=True, default=None,
+                      help="Never send row values to the model; only aggregate queries (default in CI).")
+    data.add_argument("--allow-data", dest="no_data", action="store_const", const=False,
+                      help="Allow row values even in CI.")
 
 
 def main(argv: list[str] | None = None) -> int:
