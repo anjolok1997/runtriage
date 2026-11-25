@@ -4,7 +4,7 @@
 
 > **Status: v0.2**
 > - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, anomaly checks, GitHub Action.
-> - **Built, tested offline only:** the agent loop and Groq provider, the second-opinion verifier, and the Linear, Jira and Notion connectors. Their tests use scripted model replies and recorded API response shapes; none has been run against the live service yet.
+> - **Built, tested offline only:** the agent loop and model providers (Groq, Gemini, Ollama, OpenRouter, any OpenAI-compatible endpoint), the second-opinion verifier, the MCP server, and the Linear, Jira and Notion connectors. Their tests use scripted model replies and recorded API response shapes; none has been run against the live service yet.
 > - **Sketch only:** Airflow adapter (unit-tested, not run against real Airflow).
 > - **Optional:** embedding search (`pip install "runtriage[embeddings]"`).
 
@@ -88,12 +88,33 @@ write_record(record_from_result(result, assets), "run.json")
 dbt build || runtriage diagnose --project-dir .
 ```
 
-**With agent (requires `GROQ_API_KEY`):**
+**With agent (Groq by default, which needs `GROQ_API_KEY`):**
 
 ```bash
 export GROQ_API_KEY=your_key
 runtriage diagnose --run run.json --agent --verify
 ```
+
+**Other model providers.** Any OpenAI-compatible endpoint works. Pick one with a
+`provider:model` spec:
+
+| Spec | Key | Notes |
+|------|-----|-------|
+| `groq:llama-3.3-70b-versatile` | `GROQ_API_KEY` | The default |
+| `gemini:<model>` | `GEMINI_API_KEY` | Google AI Studio key; name the model, there is no default |
+| `ollama:<model>` | none | Runs on your machine; nothing leaves it |
+| `openrouter:<vendor>/<model>` | `OPENROUTER_API_KEY` | One key for many vendors |
+| `custom:<model>` | `RUNTRIAGE_API_KEY` (optional) | Set `RUNTRIAGE_BASE_URL` to your endpoint |
+
+```bash
+# The agent on Groq, the second opinion from a different company's model
+export RUNTRIAGE_MODEL=groq:llama-3.3-70b-versatile
+export RUNTRIAGE_VERIFY_MODEL=gemini:<model>
+runtriage diagnose --run run.json --agent --verify
+```
+
+A model from another vendor is the most independent second opinion: it shares fewer of
+the agent's blind spots than a second model from the same provider.
 
 **GitHub Actions:** see [`examples/dbt-ci-with-runtriage.yml`](examples/dbt-ci-with-runtriage.yml)
 and [`action.yml`](action.yml). The rules layer needs no secrets, so it also works on pull
@@ -221,8 +242,12 @@ runtriage bench [OPTIONS]
 
 | Variable | Required for | Description |
 |----------|--------------|-------------|
-| `GROQ_API_KEY` | `--agent` | Groq API key for LLM inference |
-| `RUNTRIAGE_VERIFY_MODEL` | `--verify` | (optional) Model for the second opinion; keep it different from the agent's |
+| `RUNTRIAGE_MODEL` | `--agent` | (optional) `provider:model` spec for the agent (default: `groq:llama-3.3-70b-versatile`) |
+| `RUNTRIAGE_VERIFY_MODEL` | `--verify` | (optional) Spec for the second opinion; keep it different from the agent's |
+| `GROQ_API_KEY` | Groq | Groq API key |
+| `GEMINI_API_KEY` | Gemini | Google AI Studio API key |
+| `OPENROUTER_API_KEY` | OpenRouter | OpenRouter API key |
+| `RUNTRIAGE_BASE_URL`, `RUNTRIAGE_API_KEY` | `custom:` | Your own OpenAI-compatible endpoint |
 | `LINEAR_API_KEY` | Linear RAG | Linear API key |
 | `LINEAR_TEAM_ID` | Linear RAG | (optional) Filter to one team |
 | `JIRA_DOMAIN` | Jira RAG | e.g., `company.atlassian.net` |
@@ -380,7 +405,8 @@ src/runtriage/
 │   ├── jira.py        # Jira issues and comments, parses Atlassian Doc Format
 │   └── notion.py      # Notion pages, blocks flattened to markdown-ish text
 ├── providers/         # LLM backends implementing the LLMProvider protocol
-│   └── groq.py        # Groq: Llama and Mixtral, with per-token cost accounting
+│   ├── openai_compat.py # Any OpenAI-compatible endpoint: Groq, Gemini, Ollama, OpenRouter, custom
+│   └── groq.py        # The default provider, kept as a named class
 ├── report.py          # The five-line report in text, markdown and json
 ├── bench.py           # Inject failures into the demo project and record results
 ├── mcp_server.py      # The same tools for coding assistants, over MCP
@@ -407,7 +433,7 @@ python -m pytest
 
 ## Roadmap
 
-- [ ] OpenAI and Anthropic providers
+- [ ] Native Anthropic provider (OpenAI itself works through `custom:` with `RUNTRIAGE_BASE_URL`)
 - [ ] Read runs from deployed Dagster/Airflow instances
 - [ ] Slack and PagerDuty notifiers
 - [ ] GitHub connector for RAG

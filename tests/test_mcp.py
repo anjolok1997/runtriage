@@ -30,6 +30,7 @@ def test_diagnose_run_reports_the_root_cause_from_a_run_record(tmp_path):
 
 def test_diagnose_run_tells_the_caller_when_the_agent_is_unavailable(tmp_path, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("RUNTRIAGE_MODEL", raising=False)
     record = tmp_path / "run.json"
     record.write_text(json.dumps({"format": "runtriage/1", "source": "test", "run_id": "r1", "steps": [
         {"id": "clean", "status": "failed", "error_type": "KeyError", "error": "'review_text'", "upstream": []},

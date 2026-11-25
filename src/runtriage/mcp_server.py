@@ -44,8 +44,8 @@ def diagnose_run(run_record: str | None = None, project_dir: str = ".", use_agen
 
     Pass run_record (a run record JSON written by the Dagster or Airflow adapter), or leave it
     out to read the last dbt run in project_dir. Rules run first and cost nothing. use_agent
-    sends symptoms and unknown failures to the LLM agent (needs GROQ_API_KEY); verify has a
-    second model review what the agent found.
+    sends symptoms and unknown failures to the LLM agent (RUNTRIAGE_MODEL, default Groq, which
+    needs GROQ_API_KEY); verify has a second model review what the agent found.
     """
     notes: list[str] = []
     if run_record:

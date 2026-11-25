@@ -18,9 +18,10 @@ DEFAULT_INDEX = ".runtriage/index.json"
 
 
 def _make_provider(model: str | None = None):
-    from .providers.groq import GroqProvider
+    """`model` is a provider:model spec; the agent's comes from RUNTRIAGE_MODEL (default: Groq)."""
+    from .providers import DEFAULT_MODEL, make_provider
 
-    return GroqProvider(model) if model else GroqProvider()
+    return make_provider(model or os.environ.get("RUNTRIAGE_MODEL") or DEFAULT_MODEL)
 
 
 def _stderr(message: str) -> None:

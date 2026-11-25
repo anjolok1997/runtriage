@@ -264,6 +264,12 @@ unproven diagnosis is a small, auditable intervention; rewriting or promoting it
 *Why a different model.* A second opinion from the same model shares its blind spots. The
 verifier defaults to a different model family (`--verify-model`,
 `RUNTRIAGE_VERIFY_MODEL`). If it cannot run, the diagnosis is left exactly as it was.
+Because any OpenAI-compatible endpoint can be named with a `provider:model` spec, the
+verifier can also come from a different vendor than the agent (say, agent on Groq,
+verifier on Gemini), which shares fewer blind spots still. This is the same idea as the
+"goldfish" reviewers in Google's Elephant-Goldfish Model (open-sourced October 2026): a
+reviewer that did not take part in producing the work, and so does not inherit its
+assumptions, is the one most likely to catch what it got wrong.
 
 ### D12 — Anomalies are triggers, not a second product
 
@@ -358,7 +364,7 @@ measured is worse than one that admits the gap.
 
 ### Measured
 
-- **70 tests**, 67 passing and 3 skipped pending a dbt environment.
+- **78 tests**, 75 passing and 3 skipped pending a dbt environment.
 - **MCP server**: each tool is tested directly, through the SDK's in-process client, and
   end to end by starting `runtriage mcp` as a subprocess and calling a tool over stdio.
 - **Signature coverage**: each of the 21 signatures has a test with a realistic error
@@ -407,8 +413,8 @@ verifier runs on a different model, and the package metadata is current).
 
 | | Gap | Consequence |
 |---|---|---|
-| **1** | Nothing that talks to an outside service has been run against it: the Groq provider, the verifier, and the Linear, Jira and Notion connectors are tested offline only. | Request and response shapes are checked; authentication, rate limits, pagination at scale and real model behaviour are not. Expect first-contact fixes. |
-| **2** | The default verifier model id (`openai/gpt-oss-120b`) and the Groq price table are hardcoded and were not checked against the live service. | If the model id is not available, verification reports that it could not run and changes nothing. Costs for models missing from the table are estimated at the default rate, so the dollar cap is approximate; the token and step caps are exact. |
+| **1** | Nothing that talks to an outside service has been run against it: the model providers (Groq, Gemini, Ollama, OpenRouter), the verifier, and the Linear, Jira and Notion connectors are tested offline only. | Request and response shapes are checked; authentication, rate limits, pagination at scale and real model behaviour are not. Expect first-contact fixes. |
+| **2** | The default verifier model id (`openai/gpt-oss-120b`) and the Groq price table are hardcoded and were not checked against the live service. Gemini, OpenRouter and custom endpoints have no price table at all; their cost is estimated at a flat $1 / $4 per million input / output tokens. | If the model id is not available, verification reports that it could not run and changes nothing. Costs for models missing from the table are estimated at the default rate, so the dollar cap is approximate; the token and step caps are exact. |
 | **3** | The embedding path has never been exercised: the fusion logic is tested with a stand-in ranker, `EmbeddingIndex` itself is not. | `--embeddings` may need fixes on first use. Keyword search does not depend on it. |
 | **4** | The Airflow adapter is tested only against stand-in objects. | Unproven against a real Airflow install. The test says so in its docstring. |
 | **5** | `Toolbox.no_data` defaults to `False`. | Row values reach the provider by default. Defensible for a local developer tool, wrong for CI against production. |
