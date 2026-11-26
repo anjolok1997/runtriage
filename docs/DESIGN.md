@@ -388,7 +388,7 @@ measured is worse than one that admits the gap.
 
 ### Measured
 
-- **99 tests**, 96 passing and 3 skipped pending a dbt environment.
+- **105 tests**, 102 passing and 3 skipped pending a dbt environment.
 - **MCP server**: each tool is tested directly, through the SDK's in-process client, and
   end to end by starting `runtriage mcp` as a subprocess and calling a tool over stdio.
 - **Signature coverage**: each of the 21 signatures has a test with a realistic error
@@ -444,6 +444,7 @@ verifier runs on a different model, and the package metadata is current).
 | **5** | Row data is hidden only when a CI environment is detected (or requested). | A scheduled job outside CI against production, with no `CI` variable, still sends rows unless `RUNTRIAGE_NO_DATA=1` is set. |
 | **6** | Anomaly checks only work on dbt projects, and only look at whole tables. | No checks for Dagster or Airflow steps that are not dbt models; no per-partition or per-day comparison. |
 | **7** | The MCP server is tested with the MCP Python SDK's own client, not inside Claude Code or Cursor. | Protocol behaviour is covered; how each assistant chooses and phrases tool calls is not. Relative paths resolve against the directory the assistant starts the server in. |
+| **8** | The Slack alert is tested against a fake webhook, not a real workspace. | Message shape follows Slack's documented Block Kit format; how it renders, and webhook errors beyond a non-200 reply, are unchecked. |
 
 ---
 

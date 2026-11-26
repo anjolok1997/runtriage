@@ -92,6 +92,21 @@ def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namesp
     return diagnoses
 
 
+def _alert(args: argparse.Namespace, diagnoses: list[Diagnosis], ctx: RunContext,
+           note: Callable[[str], None] = _stderr) -> None:
+    """Post to Slack when --slack is given and there is something to report."""
+    if not getattr(args, "slack", False) or not diagnoses:
+        return
+    url = os.environ.get("SLACK_WEBHOOK_URL")
+    if not url:
+        note("note: --slack given but SLACK_WEBHOOK_URL is not set; nothing posted.")
+        return
+    from . import notify
+
+    error = notify.post_slack(notify.slack_payload(diagnoses, ctx.run_id, ctx.source), url)
+    note(f"warning: Slack alert failed: {error}" if error else "note: posted to Slack.")
+
+
 def cmd_diagnose(args: argparse.Namespace) -> int:
     if args.run:
         from .adapters.record import load_record
@@ -104,6 +119,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
               file=sys.stderr)
     diagnoses = _escalate(ctx, rules.diagnose(ctx), args)
     recurrence.annotate(diagnoses, args.recurrence, run_id=ctx.run_id, record=not args.no_record)
+    _alert(args, diagnoses, ctx)
 
     if args.format == "text":
         output = report.to_text(diagnoses, verbose=args.verbose)
@@ -218,6 +234,7 @@ def run_checks(args: argparse.Namespace, record_history: bool = True,
         d.related_failures = related
     diagnoses = _escalate(ctx, diagnoses, args, note)
     recurrence.annotate(diagnoses, getattr(args, "recurrence", recurrence.DEFAULT_PATH), record=record_history)
+    _alert(args, diagnoses, ctx, note)
     out.append(report.to_text(diagnoses, verbose=args.verbose))
     return 1, "\n".join(out)
 
@@ -261,6 +278,8 @@ def _add_agent_args(p: argparse.ArgumentParser) -> None:
                    help="Model for --verify; should differ from the agent's (default: %(default)s).")
     p.add_argument("--index", default=DEFAULT_INDEX, help="Index written by `runtriage index`.")
     p.add_argument("--trace", default="traces/last.jsonl", help="Where to write the agent trace.")
+    p.add_argument("--slack", action="store_true",
+                   help="Post the report to the Slack incoming webhook in SLACK_WEBHOOK_URL.")
     p.add_argument("--recurrence", default=recurrence.DEFAULT_PATH,
                    help="Where past diagnoses and their fixes are recorded (default: %(default)s).")
     data = p.add_mutually_exclusive_group()

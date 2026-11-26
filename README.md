@@ -27,6 +27,7 @@ $ runtriage diagnose --run run.json
 | **Verification** | A second, different model reviews the agent's diagnosis and can lower its confidence | One extra model call |
 | **RAG** | Search Linear, Jira, Notion, and incident notes for historical context | Free (local index) |
 | **Anomaly detection** | Flags row count drops, null spikes, stale data and negative values against the project's own history | Free (SQL queries) |
+| **Slack alerts** | Posts one message per failed run, a section per root cause, to an incoming webhook | Free |
 | **MCP server** | Lets coding assistants (Claude Code, Cursor) call diagnose, search and check as tools | Free (local) |
 
 ## Design principles
@@ -199,6 +200,20 @@ runtriage resolve "Mapped body to review_text" --incident 2     # only the secon
 The same run diagnosed twice is counted once. A failure counts as "the same" when its
 type, step and column match ([design D14](docs/DESIGN.md#d14--recurrence-fits-inside-the-five-lines)).
 
+## Slack alerts
+
+```bash
+export SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...   # an incoming webhook
+runtriage diagnose --run run.json --slack
+runtriage check --slack
+```
+
+One message per run: a headline ("run 71c657e1 (dagster) failed with 2 root causes"), then
+the same five lines for each root cause, so a cascade of failures is one alert, not twenty.
+Nothing is posted when there are no failures. If the post fails, the report still prints,
+the exit code is unchanged, and the reason goes to stderr. Create the webhook in Slack
+under *Apps → Incoming Webhooks*; treat its URL as a secret.
+
 ## Anomaly detection
 
 Some of the worst incidents fail nothing: the run is green and the data is wrong.
@@ -256,6 +271,7 @@ Agent options, for diagnose and check:
   --verbose           Show all evidence and downstream steps
   --no-data           Never send row values to the model (default when CI is set)
   --allow-data        Send row values even in CI
+  --slack             Post the report to SLACK_WEBHOOK_URL
 
 runtriage index [OPTIONS]
   --output PATH       Index output path (default: .runtriage/index.json)
@@ -284,6 +300,7 @@ runtriage bench [OPTIONS]
 | `GEMINI_API_KEY` | Gemini | Google AI Studio API key |
 | `ANTHROPIC_API_KEY` | Claude | Anthropic API key (an `ant auth login` profile also works) |
 | `RUNTRIAGE_NO_DATA` | `--agent` | (optional) `1` hides row values from the model, `0` allows them; default: hidden when `CI` is set |
+| `SLACK_WEBHOOK_URL` | `--slack` | Slack incoming webhook URL |
 | `OPENROUTER_API_KEY` | OpenRouter | OpenRouter API key |
 | `RUNTRIAGE_BASE_URL`, `RUNTRIAGE_API_KEY` | `custom:` | Your own OpenAI-compatible endpoint |
 | `LINEAR_API_KEY` | Linear RAG | Linear API key |
@@ -437,6 +454,7 @@ src/runtriage/
 ├── knowledge.py       # BM25 keyword index; saves and loads the index file
 ├── embeddings.py      # Optional vector index, plus HybridIndex (reciprocal rank fusion)
 ├── anomalies.py       # Data checks against recorded history: rows, nulls, freshness, negatives
+├── notify.py        # Slack alerts: one message per run, a section per root cause
 ├── recurrence.py      # "Seen before, last fixed by ...": incident history and runtriage resolve
 ├── sources/           # External connectors for retrieval
 │   ├── base.py        # Document + Source interface every connector implements
@@ -474,7 +492,7 @@ python -m pytest
 ## Roadmap
 
 - [ ] Read runs from deployed Dagster/Airflow instances
-- [ ] Slack and PagerDuty notifiers
+- [ ] PagerDuty notifier (Slack is done)
 - [ ] GitHub connector for RAG
 - [ ] Automated benchmark scoring
 - [ ] Run the agent, verifier and connectors against live services and record the results
