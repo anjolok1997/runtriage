@@ -2,10 +2,10 @@
 
 **Find out why a pipeline run failed, in five lines.** runtriage reads a failed run from your orchestrator, works out which failure is the real one, and tells you the likely cause and what to do. Common errors are recognised offline by rules; the rest are investigated by an LLM agent with read-only tools.
 
-> **Status: v0.2**
-> - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, anomaly checks, GitHub Action.
-> - **Built, tested offline only:** the agent loop and model providers (Groq, Gemini, Claude, Ollama, OpenRouter, any OpenAI-compatible endpoint), the second-opinion verifier, the MCP server, and the Linear, Jira and Notion connectors. Their tests use scripted model replies and recorded API response shapes; none has been run against the live service yet.
-> - **Sketch only:** Airflow callback adapter (unit-tested, not run against real Airflow). Reading runs from live Dagster and Airflow APIs is built and tested against recorded API responses only.
+> **Status: v0.3** — what changed: [CHANGELOG](CHANGELOG.md); what is verified and what is next: [progress](docs/PROGRESS.md)
+> - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, recurrence and `resolve`, anomaly checks (through dbt, or against a SQLite file end to end), the MCP server over stdio, GitHub Action.
+> - **Built, tested offline only:** the agent loop and model providers (Groq, Gemini, Claude, Ollama, OpenRouter, any OpenAI-compatible endpoint), the second-opinion verifier, Slack alerts, reading runs from live Dagster and Airflow APIs, database checks through SQLAlchemy, and the Linear, Jira, Notion and GitHub connectors. Their tests use scripted model replies and recorded API response shapes; none has been run against the live service yet.
+> - **Sketch only:** Airflow callback adapter (unit-tested, not run against real Airflow).
 > - **Optional:** embedding search (`pip install "runtriage[embeddings]"`).
 
 ```console
