@@ -359,13 +359,13 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--results", default="bench_results.json")
     b.set_defaults(func=cmd_bench)
 
-    i = sub.add_parser("index", help="Sync external sources (Linear, Jira, Notion) into a local search index.")
+    i = sub.add_parser("index", help="Sync external sources (Linear, Jira, Notion, GitHub) into a local search index.")
     i.add_argument("--output", default=DEFAULT_INDEX, help="Path to save the index.")
     i.add_argument("--incidents", default=None, help="Path to local incident notes directory.")
     i.add_argument("--embeddings", action="store_true", help="Also build an embedding index for semantic search.")
     i.set_defaults(func=cmd_index)
 
-    c = sub.add_parser("check", help="Check dbt models for data anomalies against their recorded history.")
+    c = sub.add_parser("check", help="Check dbt models or database tables for data anomalies against their recorded history.")
     c.add_argument("--checks", default=".runtriage/checks.json", help="Path to checks config file.")
     c.add_argument("--history", default=".runtriage/history.json",
                    help="Where measurements are recorded between runs.")
