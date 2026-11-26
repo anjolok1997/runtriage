@@ -5,7 +5,7 @@
 > **Status: v0.2**
 > - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, anomaly checks, GitHub Action.
 > - **Built, tested offline only:** the agent loop and model providers (Groq, Gemini, Claude, Ollama, OpenRouter, any OpenAI-compatible endpoint), the second-opinion verifier, the MCP server, and the Linear, Jira and Notion connectors. Their tests use scripted model replies and recorded API response shapes; none has been run against the live service yet.
-> - **Sketch only:** Airflow adapter (unit-tested, not run against real Airflow).
+> - **Sketch only:** Airflow callback adapter (unit-tested, not run against real Airflow). Reading runs from live Dagster and Airflow APIs is built and tested against recorded API responses only.
 > - **Optional:** embedding search (`pip install "runtriage[embeddings]"`).
 
 ```console
@@ -126,6 +126,17 @@ default, and a full 60k-token run on the priciest models comes close to it.
 **GitHub Actions:** see [`examples/dbt-ci-with-runtriage.yml`](examples/dbt-ci-with-runtriage.yml)
 and [`action.yml`](action.yml). The rules layer needs no secrets, so it also works on pull
 requests from forks — see [design §2, G6](docs/DESIGN.md#2-goals-and-non-goals).
+
+**From a running Dagster or Airflow** (no run file needed):
+
+```bash
+runtriage diagnose --dagster http://localhost:3000                       # latest failed run
+runtriage diagnose --dagster https://org.dagster.cloud/prod --run-id 71c657e1   # Dagster+: set DAGSTER_API_TOKEN
+runtriage diagnose --airflow http://localhost:8080/api/v1 --dag-id reviews       # set AIRFLOW_API_TOKEN, or AIRFLOW_USERNAME and AIRFLOW_PASSWORD
+```
+
+Add `--save-record run.json` to keep what was fetched. For Airflow, the error comes from
+the failed task's log: the last `SomeError: message` line in it.
 
 **Anything else:** write the [run record](src/runtriage/adapters/record.py) JSON yourself
 and pass it with `--run`.
@@ -248,6 +259,10 @@ no history. A check that cannot run is reported as a warning and makes the comma
 ```
 runtriage diagnose [OPTIONS]
   --run PATH          Run record JSON from an orchestrator adapter
+  --dagster URL       Read the run from a Dagster webserver
+  --airflow URL       Read the run from Airflow's REST API (with --dag-id)
+  --run-id ID         With --dagster/--airflow: a specific run (default: latest failed)
+  --save-record PATH  With --dagster/--airflow: also write the fetched record
   --project-dir DIR   dbt project directory (default: .)
   --format            Output format: text, markdown, json
   --output PATH       Write the report to a file
@@ -301,6 +316,9 @@ runtriage bench [OPTIONS]
 | `ANTHROPIC_API_KEY` | Claude | Anthropic API key (an `ant auth login` profile also works) |
 | `RUNTRIAGE_NO_DATA` | `--agent` | (optional) `1` hides row values from the model, `0` allows them; default: hidden when `CI` is set |
 | `SLACK_WEBHOOK_URL` | `--slack` | Slack incoming webhook URL |
+| `DAGSTER_API_TOKEN` | `--dagster` | (Dagster+ only) API token |
+| `AIRFLOW_API_TOKEN` | `--airflow` | Bearer token (Airflow 3, or an auth manager that issues tokens) |
+| `AIRFLOW_USERNAME`, `AIRFLOW_PASSWORD` | `--airflow` | Basic auth (Airflow 2) |
 | `OPENROUTER_API_KEY` | OpenRouter | OpenRouter API key |
 | `RUNTRIAGE_BASE_URL`, `RUNTRIAGE_API_KEY` | `custom:` | Your own OpenAI-compatible endpoint |
 | `LINEAR_API_KEY` | Linear RAG | Linear API key |
@@ -444,6 +462,8 @@ src/runtriage/
 │   ├── record.py      # Run record format, loader and writer
 │   ├── dagster.py     # Dagster run result -> record
 │   ├── airflow.py     # on_failure_callback context -> record (sketch)
+│   ├── dagster_api.py # A run from a Dagster webserver or Dagster+, over GraphQL
+│   ├── airflow_api.py # A DAG run from Airflow's REST API, error from the log tail
 │   └── dbt.py         # run_results.json, manifest.json, dbt.log -> record
 ├── lineage.py         # Group downstream failures under their root
 ├── rules.py           # 20+ error signatures, generic and per warehouse

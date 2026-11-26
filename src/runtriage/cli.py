@@ -107,8 +107,38 @@ def _alert(args: argparse.Namespace, diagnoses: list[Diagnosis], ctx: RunContext
     note(f"warning: Slack alert failed: {error}" if error else "note: posted to Slack.")
 
 
+def _fetch_live(args: argparse.Namespace) -> dict | None:
+    """A run record from a running Dagster or Airflow, when --dagster or --airflow is given."""
+    if args.dagster:
+        from .adapters import dagster_api
+
+        return dagster_api.record_from_dagster(args.dagster, run_id=args.run_id,
+                                               token=os.environ.get("DAGSTER_API_TOKEN"))
+    if args.airflow:
+        from .adapters import airflow_api
+
+        return airflow_api.record_from_airflow(
+            args.airflow, args.dag_id, run_id=args.run_id, token=os.environ.get("AIRFLOW_API_TOKEN"),
+            username=os.environ.get("AIRFLOW_USERNAME"), password=os.environ.get("AIRFLOW_PASSWORD"))
+    return None
+
+
 def cmd_diagnose(args: argparse.Namespace) -> int:
-    if args.run:
+    if args.airflow and not args.dag_id:
+        print("--airflow needs --dag-id (the DAG whose run to diagnose).", file=sys.stderr)
+        return 2
+    try:
+        live = _fetch_live(args)
+    except Exception as e:  # unreachable instance, bad token, no failed run...
+        print(f"Could not read the run: {e}", file=sys.stderr)
+        return 2
+    if live is not None:
+        from .adapters.record import context_from_record, write_record
+
+        if args.save_record:
+            write_record(live, args.save_record)
+        ctx = context_from_record(live, args.project_dir)
+    elif args.run:
         from .adapters.record import load_record
 
         ctx = load_record(args.run)
@@ -295,7 +325,18 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="command", required=True)
 
     d = sub.add_parser("diagnose", help="Diagnose a failed run: a run record (--run) or the last dbt run.")
-    d.add_argument("--run", default=None, help="Path to a run record JSON written by an orchestrator adapter.")
+    source = d.add_mutually_exclusive_group()
+    source.add_argument("--run", default=None, help="Path to a run record JSON written by an orchestrator adapter.")
+    source.add_argument("--dagster", metavar="URL", default=None,
+                        help="Read the run from a Dagster webserver, e.g. http://localhost:3000 "
+                             "(Dagster+: set DAGSTER_API_TOKEN).")
+    source.add_argument("--airflow", metavar="URL", default=None,
+                        help="Read the run from Airflow's REST API, e.g. http://localhost:8080/api/v1 "
+                             "(auth: AIRFLOW_API_TOKEN, or AIRFLOW_USERNAME and AIRFLOW_PASSWORD).")
+    d.add_argument("--dag-id", default=None, help="With --airflow: the DAG whose run to diagnose.")
+    d.add_argument("--run-id", default=None, help="With --dagster or --airflow: a specific run (default: latest failed).")
+    d.add_argument("--save-record", metavar="PATH", default=None,
+                   help="With --dagster or --airflow: also write the fetched run record here.")
     d.add_argument("--project-dir", default=".", help="dbt project directory (used when --run is not given).")
     d.add_argument("--target-dir", default="target")
     d.add_argument("--log", default=None, help="Path to dbt.log (default: <project>/logs/dbt.log)")
