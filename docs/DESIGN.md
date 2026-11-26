@@ -313,6 +313,26 @@ several times, and each call would otherwise add a data point to the baseline (*
 Nothing in the server path may print to stdout, which carries the protocol; a test starts
 `runtriage mcp` as a subprocess and calls a tool to catch that.
 
+### D14 — Recurrence fits inside the five lines
+
+Each diagnosis is recorded in `.runtriage/recurrence.json` under a signature: failure
+type, step and column. When the signature appears again, the report says "Seen 2 times
+before, last on 18 Nov." and, if someone recorded it with `runtriage resolve "..."`,
+"Last time: raised the vendor quota."
+
+*Why the signature is this crude.* It is the identity the rules layer already produces, so
+it needs no model and no matching heuristics. Its cost is known: an agent diagnosis that
+names a different step for the same incident starts a new history.
+
+*Why it does not add a line.* **D4** caps the report at five lines. The recurrence note
+shares the blast-radius line, and the last fix is appended to the action line, so a
+recurring incident gains information without gaining length.
+
+*Counting honestly.* A run diagnosed twice (same run id: a dbt `invocation_id`, a Dagster or
+Airflow run id) is counted once. The MCP server compares with history but never records,
+because an assistant may ask about one run many times; `diagnose --no-record` does the same.
+Runs without an id are counted every time they are diagnosed.
+
 ---
 
 ## 5. Trust and security model
@@ -368,7 +388,7 @@ measured is worse than one that admits the gap.
 
 ### Measured
 
-- **84 tests**, 81 passing and 3 skipped pending a dbt environment.
+- **99 tests**, 96 passing and 3 skipped pending a dbt environment.
 - **MCP server**: each tool is tested directly, through the SDK's in-process client, and
   end to end by starting `runtriage mcp` as a subprocess and calling a tool over stdio.
 - **Signature coverage**: each of the 21 signatures has a test with a realistic error
@@ -432,9 +452,9 @@ verifier runs on a different model, and the package metadata is current).
 1. **Should `no_data` be on everywhere, not just in CI?** Now on automatically in CI. On
    everywhere would be safer still, and would degrade the agent's ability to spot a bad
    value — which is the whole point of several scenarios. Unmeasured either way.
-2. **How should recurrence be surfaced?** "Seen twice before; last fix: raised the
-   Fivetran timeout" is plausibly the most valuable line the tool could print, and it needs
-   a notion of incident identity across runs that does not exist yet.
+2. **Is the recurrence signature good enough?** **D14** matches on failure type, step and
+   column. Whether that merges distinct incidents or splits one incident too often is
+   unmeasured; it needs real incident history.
 3. **Does verification pay for itself?** It roughly doubles agent cost. Unknown until §6's
    scoring exists.
 4. **How much context up front versus fetched by tools?** Currently the agent starts with

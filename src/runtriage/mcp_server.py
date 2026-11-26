@@ -14,7 +14,7 @@ from __future__ import annotations
 from argparse import Namespace
 from pathlib import Path
 
-from . import __version__, report, rules
+from . import __version__, recurrence, report, rules
 from .cli import DEFAULT_INDEX, _escalate, _knowledge, run_checks
 
 KINDS = ("model_doc", "incident", "linear", "jira", "notion")
@@ -63,6 +63,8 @@ def diagnose_run(run_record: str | None = None, project_dir: str = ".", use_agen
         notes.append("warning: run_results.json is older than the latest log; results may be from a previous run.")
     args = _agent_args(project_dir, index_path, use_agent, verify)
     diagnoses = _escalate(ctx, rules.diagnose(ctx), args, notes.append)
+    # Compared with past incidents but not recorded: an assistant may ask about one run many times.
+    recurrence.annotate(diagnoses, Path(project_dir) / recurrence.DEFAULT_PATH, run_id=ctx.run_id, record=False)
     return _with_notes(report.to_markdown(diagnoses), notes)
 
 
@@ -99,6 +101,7 @@ def check_data(checks_path: str = ".runtriage/checks.json", project_dir: str = "
     args = _agent_args(project_dir, None, use_agent, False)
     args.checks, args.history, args.project_dir, args.profiles_dir = (
         checks_path, history_path, project_dir, profiles_dir)
+    args.recurrence = str(Path(project_dir) / recurrence.DEFAULT_PATH)
     _, text = run_checks(args, record_history=record_history, note=notes.append)
     return "\n\n".join([t for t in (text, *notes) if t])
 

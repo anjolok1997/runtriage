@@ -47,9 +47,16 @@ def brief_lines(d: Diagnosis) -> list[str]:
     ]
     if d.evidence:
         lines.append("Evidence: " + _one_line(d.evidence[0]))
-    lines.append(_one_line(routing(d), 220))
+    action = routing(d) + (f" Last time: {d.last_fix}." if d.last_fix else "")
+    lines.append(_one_line(action, 220))
+    # Blast radius and recurrence share the last line, so the report stays at five.
+    tail = []
     if d.related_failures:
-        lines.append(f"Also explains {len(d.related_failures)} downstream failed or skipped step(s).")
+        tail.append(f"Also explains {len(d.related_failures)} downstream failed or skipped step(s).")
+    if d.recurrence:
+        tail.append(d.recurrence)
+    if tail:
+        lines.append(_one_line(" ".join(tail), 220))
     return lines[:5]
 
 

@@ -86,6 +86,7 @@ def collect(project_dir: str | Path, target_dir: str = "target", log_path: str |
 
     if not run_results or ctx.run_results_stale:
         return ctx
+    ctx.run_id = (run_results.get("metadata") or {}).get("invocation_id")
 
     nodes = (manifest or {}).get("nodes", {})
     for r in run_results.get("results", []):

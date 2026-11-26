@@ -28,6 +28,20 @@ def test_diagnose_run_reports_the_root_cause_from_a_run_record(tmp_path):
     assert "1 downstream" in out
 
 
+def test_diagnose_run_shows_recurrence_without_recording(tmp_path):
+    from runtriage import recurrence
+
+    history = tmp_path / ".runtriage" / "recurrence.json"
+    record = _write_record(tmp_path / "run.json")
+    from runtriage.adapters.record import load_record
+    from runtriage import rules
+
+    recurrence.annotate(rules.diagnose(load_record(record)), history, run_id="earlier")
+    before = history.read_text()
+    out = mcp_server.diagnose_run(run_record=record, project_dir=str(tmp_path))
+    assert "Seen 1 time before" in out and history.read_text() == before
+
+
 def test_diagnose_run_tells_the_caller_when_the_agent_is_unavailable(tmp_path, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("RUNTRIAGE_MODEL", raising=False)

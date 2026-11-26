@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, anomalies, report, rules
+from . import __version__, anomalies, recurrence, report, rules
 from .adapters.dbt import collect
 from .guardrails import Budget
 from .knowledge import BM25Index, Chunk, SearchIndex, chunks_from_incidents, gather_chunks, load_chunks, save_chunks
@@ -103,6 +103,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         print("warning: run_results.json is older than the latest log; results may be from a previous run.",
               file=sys.stderr)
     diagnoses = _escalate(ctx, rules.diagnose(ctx), args)
+    recurrence.annotate(diagnoses, args.recurrence, run_id=ctx.run_id, record=not args.no_record)
 
     if args.format == "text":
         output = report.to_text(diagnoses, verbose=args.verbose)
@@ -215,7 +216,9 @@ def run_checks(args: argparse.Namespace, record_history: bool = True,
     diagnoses = [d for d, n in zip(anomalies.diagnoses_from_anomalies(found), nodes) if id(n) in roots]
     for d in diagnoses:
         d.related_failures = related
-    out.append(report.to_text(_escalate(ctx, diagnoses, args, note), verbose=args.verbose))
+    diagnoses = _escalate(ctx, diagnoses, args, note)
+    recurrence.annotate(diagnoses, getattr(args, "recurrence", recurrence.DEFAULT_PATH), record=record_history)
+    out.append(report.to_text(diagnoses, verbose=args.verbose))
     return 1, "\n".join(out)
 
 
@@ -225,6 +228,17 @@ def cmd_check(args: argparse.Namespace) -> int:
     if text:
         print(text)
     return code
+
+
+def cmd_resolve(args: argparse.Namespace) -> int:
+    """Record what fixed the most recent failures, so the next report can say so."""
+    labels = recurrence.resolve(args.recurrence, args.fix, which=args.incident)
+    if not labels:
+        print("Nothing to resolve: no diagnosis recorded yet (or no such --incident).", file=sys.stderr)
+        return 1
+    for label in labels:
+        print(f"Recorded fix for {label}")
+    return 0
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
@@ -247,6 +261,8 @@ def _add_agent_args(p: argparse.ArgumentParser) -> None:
                    help="Model for --verify; should differ from the agent's (default: %(default)s).")
     p.add_argument("--index", default=DEFAULT_INDEX, help="Index written by `runtriage index`.")
     p.add_argument("--trace", default="traces/last.jsonl", help="Where to write the agent trace.")
+    p.add_argument("--recurrence", default=recurrence.DEFAULT_PATH,
+                   help="Where past diagnoses and their fixes are recorded (default: %(default)s).")
     data = p.add_mutually_exclusive_group()
     data.add_argument("--no-data", dest="no_data", action="store_const", const=True, default=None,
                       help="Never send row values to the model; only aggregate queries (default in CI).")
@@ -266,6 +282,8 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--log", default=None, help="Path to dbt.log (default: <project>/logs/dbt.log)")
     d.add_argument("--format", choices=["text", "markdown", "json"], default="text")
     d.add_argument("--output", default=None, help="Write the report to a file instead of stdout.")
+    d.add_argument("--no-record", action="store_true",
+                   help="Do not add this run to the recurrence history (it is still compared with it).")
     _add_agent_args(d)
     d.set_defaults(func=cmd_diagnose)
 
@@ -289,6 +307,13 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--profiles-dir", default=None, help="dbt profiles directory.")
     _add_agent_args(c)
     c.set_defaults(func=cmd_check)
+
+    r = sub.add_parser("resolve", help="Record what fixed the most recent failures; shown next time they recur.")
+    r.add_argument("fix", help='What fixed it, e.g. "Raised the vendor quota to 600 rpm".')
+    r.add_argument("--incident", type=int, default=None,
+                   help="Only the Nth diagnosis from the last report (default: all of them).")
+    r.add_argument("--recurrence", default=recurrence.DEFAULT_PATH, help="Recurrence history file.")
+    r.set_defaults(func=cmd_resolve)
 
     m = sub.add_parser("mcp", help="Serve diagnose, search and check as MCP tools over stdio (for coding assistants).")
     m.set_defaults(func=cmd_mcp)

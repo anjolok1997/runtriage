@@ -86,6 +86,8 @@ class Diagnosis:
     related_failures: list[str] = field(default_factory=list)  # cascade members
     cost_usd: float = 0.0
     steps: int = 0
+    recurrence: str | None = None  # "Seen 2 times before, last on 18 Nov."
+    last_fix: str | None = None  # what fixed it last time, from `runtriage resolve`
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

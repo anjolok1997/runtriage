@@ -176,6 +176,29 @@ runtriage itself never writes to a tracker. Headless runs (CI, orchestrator hook
 using `runtriage index` with API keys, because tracker MCP servers usually need a browser
 login.
 
+## Recurrence: "seen before, and what fixed it"
+
+Every diagnosis is recorded locally (`.runtriage/recurrence.json`). When the same failure
+comes back, the report says so, still in five lines:
+
+```
+[1] rate_limited in raw_reviews (high confidence, via rules)
+    `raw_reviews` failed: rate limited.
+    Evidence: raw_reviews: RateLimitError: HTTP 429 Too Many Requests
+    Fix: Retry with backoff, and check whether request volume or a shared quota changed. Last time: Raised the vendor quota to 600 rpm.
+    Also explains 3 downstream failed or skipped step(s). Seen 2 times before, last on 18 Nov.
+```
+
+Record what fixed it after you fix it:
+
+```bash
+runtriage resolve "Raised the vendor quota to 600 rpm"          # every failure in the last report
+runtriage resolve "Mapped body to review_text" --incident 2     # only the second one
+```
+
+The same run diagnosed twice is counted once. A failure counts as "the same" when its
+type, step and column match ([design D14](docs/DESIGN.md#d14--recurrence-fits-inside-the-five-lines)).
+
 ## Anomaly detection
 
 Some of the worst incidents fail nothing: the run is green and the data is wrong.
@@ -213,6 +236,7 @@ runtriage diagnose [OPTIONS]
   --project-dir DIR   dbt project directory (default: .)
   --format            Output format: text, markdown, json
   --output PATH       Write the report to a file
+  --no-record         Compare with past incidents without recording this run
   (plus the agent options below)
 
 runtriage check [OPTIONS]
@@ -225,9 +249,10 @@ runtriage check [OPTIONS]
 Agent options, for diagnose and check:
   --agent             Escalate symptoms and unknowns to the LLM agent
   --verify            Have a second model review agent diagnoses
-  --verify-model ID   Model for --verify (default: openai/gpt-oss-120b)
+  --verify-model ID   provider:model for --verify (default: groq:openai/gpt-oss-120b)
   --index PATH        Index to search (default: .runtriage/index.json)
   --trace PATH        Agent trace file (default: traces/last.jsonl)
+  --recurrence PATH   Past incidents and fixes (default: .runtriage/recurrence.json)
   --verbose           Show all evidence and downstream steps
   --no-data           Never send row values to the model (default when CI is set)
   --allow-data        Send row values even in CI
@@ -236,6 +261,9 @@ runtriage index [OPTIONS]
   --output PATH       Index output path (default: .runtriage/index.json)
   --incidents DIR     Local incident notes directory
   --embeddings        Build embedding index for semantic search
+
+runtriage resolve "WHAT FIXED IT" [OPTIONS]
+  --incident N        Only the Nth diagnosis from the last report (default: all)
 
 runtriage mcp
   Serve diagnose_run, search_knowledge and check_data as MCP tools over stdio
@@ -409,6 +437,7 @@ src/runtriage/
 ├── knowledge.py       # BM25 keyword index; saves and loads the index file
 ├── embeddings.py      # Optional vector index, plus HybridIndex (reciprocal rank fusion)
 ├── anomalies.py       # Data checks against recorded history: rows, nulls, freshness, negatives
+├── recurrence.py      # "Seen before, last fixed by ...": incident history and runtriage resolve
 ├── sources/           # External connectors for retrieval
 │   ├── base.py        # Document + Source interface every connector implements
 │   ├── linear.py      # Linear issues and comments via GraphQL
