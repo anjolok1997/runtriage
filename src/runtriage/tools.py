@@ -181,5 +181,5 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     {"name": "run_sql", "description": "Run ONE read-only SELECT through dbt. Use {{ ref('model') }} to reference models. Results are row-limited.",
      "parameters": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},
     {"name": "search_knowledge", "description": "Search model documentation, past incident notes and indexed tickets and pages. Optionally filter by kind.",
-     "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["model_doc", "incident", "linear", "jira", "notion"]}}, "required": ["query"]}},
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["model_doc", "incident", "linear", "jira", "notion", "github"]}}, "required": ["query"]}},
 ]

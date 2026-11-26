@@ -27,7 +27,7 @@ def tokenize(text: str) -> list[str]:
 @dataclass
 class Chunk:
     id: str
-    kind: str  # "model_doc", "incident", or an external source: "linear", "jira", "notion"
+    kind: str  # "model_doc", "incident", or an external source: "linear", "jira", "notion", "github"
     text: str
     source: str  # file path, manifest unique_id, or URL
 

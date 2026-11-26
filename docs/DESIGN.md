@@ -400,7 +400,7 @@ measured is worse than one that admits the gap.
 
 ### Measured
 
-- **121 tests**, 118 passing and 3 skipped pending a dbt environment.
+- **126 tests**, 123 passing and 3 skipped pending a dbt environment.
 - **MCP server**: each tool is tested directly, through the SDK's in-process client, and
   end to end by starting `runtriage mcp` as a subprocess and calling a tool over stdio.
 - **Signature coverage**: each of the 21 signatures has a test with a realistic error
@@ -449,7 +449,7 @@ verifier runs on a different model, and the package metadata is current).
 
 | | Gap | Consequence |
 |---|---|---|
-| **1** | Nothing that talks to an outside service has been run against it: the model providers (Groq, Gemini, Claude, Ollama, OpenRouter), the verifier, and the Linear, Jira and Notion connectors are tested offline only. | Request and response shapes are checked; authentication, rate limits, pagination at scale and real model behaviour are not. Expect first-contact fixes. |
+| **1** | Nothing that talks to an outside service has been run against it: the model providers (Groq, Gemini, Claude, Ollama, OpenRouter), the verifier, and the Linear, Jira, Notion and GitHub connectors are tested offline only. | Request and response shapes are checked; authentication, rate limits, pagination at scale and real model behaviour are not. Expect first-contact fixes. |
 | **2** | The default verifier model id (`openai/gpt-oss-120b`) and the Groq price table are hardcoded and were not checked against the live service. Gemini, OpenRouter and custom endpoints have no price table at all; their cost is estimated at a flat $1 / $4 per million input / output tokens. Claude models missing from its table (cached 2026-11-03) are charged at the Opus rate. | If the model id is not available, verification reports that it could not run and changes nothing. Costs for models missing from the table are estimated at the default rate, so the dollar cap is approximate; the token and step caps are exact. |
 | **3** | The embedding path has never been exercised: the fusion logic is tested with a stand-in ranker, `EmbeddingIndex` itself is not. | `--embeddings` may need fixes on first use. Keyword search does not depend on it. |
 | **4** | The Airflow adapter is tested only against stand-in objects. | Unproven against a real Airflow install. The test says so in its docstring. |

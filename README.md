@@ -25,7 +25,7 @@ $ runtriage diagnose --run run.json
 | **Rules layer** | Instant pattern matching for known errors (rate limits, auth, missing columns, type mismatches) | Free (offline) |
 | **Agent loop** | LLM investigates unknown failures using tools: logs, SQL, git, knowledge search | Capped per diagnosis (default $0.25, 12 tool calls) |
 | **Verification** | A second, different model reviews the agent's diagnosis and can lower its confidence | One extra model call |
-| **RAG** | Search Linear, Jira, Notion, and incident notes for historical context | Free (local index) |
+| **RAG** | Search Linear, Jira, Notion, merged GitHub PRs, and incident notes for historical context | Free (local index) |
 | **Anomaly detection** | Flags row count drops, null spikes, stale data and negative values against the project's own history | Free (SQL queries) |
 | **Slack alerts** | Posts one message per failed run, a section per root cause, to an incoming webhook | Free |
 | **MCP server** | Lets coding assistants (Claude Code, Cursor) call diagnose, search and check as tools | Free (local) |
@@ -152,6 +152,7 @@ export JIRA_DOMAIN=company.atlassian.net
 export JIRA_EMAIL=you@company.com
 export JIRA_API_TOKEN=...
 export NOTION_API_KEY=secret_...
+export GITHUB_REPO=acme/data GITHUB_TOKEN=ghp_...   # merged PRs: descriptions and changed files
 
 # Build the index
 runtriage index --incidents demo_dbt/incidents --embeddings
@@ -348,6 +349,9 @@ runtriage bench [OPTIONS]
 | `JIRA_PROJECT_KEY` | Jira RAG | (optional) Filter to one project |
 | `NOTION_API_KEY` | Notion RAG | Notion integration token |
 | `NOTION_DATABASE_ID` | Notion RAG | (optional) Specific database ID |
+| `GITHUB_REPO` | GitHub RAG | `owner/name`; indexes merged PRs from the last 90 days |
+| `GITHUB_TOKEN` | GitHub RAG | (optional for public repos) token with read access to pull requests |
+| `GITHUB_MAX_PRS` | GitHub RAG | (optional) cap on PRs indexed, default 100 |
 
 ## Demo results (rules layer)
 
@@ -499,7 +503,8 @@ src/runtriage/
 │   ├── base.py        # Document + Source interface every connector implements
 │   ├── linear.py      # Linear issues and comments via GraphQL
 │   ├── jira.py        # Jira issues and comments, parses Atlassian Doc Format
-│   └── notion.py      # Notion pages, blocks flattened to markdown-ish text
+│   ├── notion.py      # Notion pages, blocks flattened to markdown-ish text
+│   └── github.py      # Merged pull requests: description, labels, changed files
 ├── providers/         # LLM backends implementing the LLMProvider protocol
 │   ├── openai_compat.py # Any OpenAI-compatible endpoint: Groq, Gemini, Ollama, OpenRouter, custom
 │   ├── anthropic.py   # Claude through Anthropic's Messages API and SDK
@@ -532,7 +537,6 @@ python -m pytest
 
 - [ ] Read runs from deployed Dagster/Airflow instances
 - [ ] PagerDuty notifier (Slack is done)
-- [ ] GitHub connector for RAG
 - [ ] Automated benchmark scoring
 - [ ] Run the agent, verifier and connectors against live services and record the results
 - [ ] Recurrence detection ("seen twice before; last fix: ...")

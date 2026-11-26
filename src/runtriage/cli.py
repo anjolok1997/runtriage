@@ -170,12 +170,13 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 def cmd_index(args: argparse.Namespace) -> int:
     """Sync external sources into a local index that `diagnose --agent` reads."""
-    from .sources import JiraSource, LinearSource, NotionSource
+    from .sources import GitHubSource, JiraSource, LinearSource, NotionSource
 
     chunks: list[Chunk] = []
     for kind, env_var, source_cls in (("linear", "LINEAR_API_KEY", LinearSource),
                                       ("jira", "JIRA_API_TOKEN", JiraSource),
-                                      ("notion", "NOTION_API_KEY", NotionSource)):
+                                      ("notion", "NOTION_API_KEY", NotionSource),
+                                      ("github", "GITHUB_REPO", GitHubSource)):
         if not os.environ.get(env_var):
             continue
         try:
@@ -193,7 +194,7 @@ def cmd_index(args: argparse.Namespace) -> int:
         print(f"Indexed {len(found)} local incident notes", file=sys.stderr)
 
     if not chunks:
-        print("Nothing to index. Set LINEAR_API_KEY, JIRA_API_TOKEN or NOTION_API_KEY, or pass --incidents.",
+        print("Nothing to index. Set LINEAR_API_KEY, JIRA_API_TOKEN, NOTION_API_KEY or GITHUB_REPO, or pass --incidents.",
               file=sys.stderr)
         return 1
 
