@@ -91,17 +91,19 @@ def search_knowledge(query: str, kind: str | None = None, project_dir: str = "."
 
 def check_data(checks_path: str = ".runtriage/checks.json", project_dir: str = ".",
                history_path: str = ".runtriage/history.json", profiles_dir: str | None = None,
-               record_history: bool = False, use_agent: bool = False) -> str:
+               record_history: bool = False, use_agent: bool = False, database_url: str | None = None) -> str:
     """Check dbt models for data anomalies (row count drop, null spike, stale data, negatives).
 
     Compares against recorded history. By default nothing is saved, so repeated calls do not
     distort the baseline; set record_history only for the scheduled post-build check.
+    database_url queries a database directly (checks with a `table`) instead of through dbt.
     """
     notes: list[str] = []
     args = _agent_args(project_dir, None, use_agent, False)
     args.checks, args.history, args.project_dir, args.profiles_dir = (
         checks_path, history_path, project_dir, profiles_dir)
     args.recurrence = str(Path(project_dir) / recurrence.DEFAULT_PATH)
+    args.database_url = database_url
     _, text = run_checks(args, record_history=record_history, note=notes.append)
     return "\n\n".join([t for t in (text, *notes) if t])
 

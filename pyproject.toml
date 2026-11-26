@@ -22,6 +22,7 @@ dagster = ["dagster>=1.13"]
 embeddings = ["sentence-transformers>=3"]
 mcp = ["mcp>=2.3,<3"]
 anthropic = ["anthropic>=2.14,<3"]
+sql = ["sqlalchemy>=2"]
 
 [project.scripts]
 runtriage = "runtriage.cli:main"

@@ -241,8 +241,13 @@ def run_checks(args: argparse.Namespace, record_history: bool = True,
         return 2, ""
     checks = anomalies.load_checks(args.checks)
     history = anomalies.load_history(args.history)
-    found, errors = anomalies.run_anomaly_checks(
-        checks, anomalies.dbt_query(args.project_dir, args.profiles_dir), history)
+    url = getattr(args, "database_url", None)
+    try:
+        query = anomalies.sql_query(url) if url else anomalies.dbt_query(args.project_dir, args.profiles_dir)
+    except anomalies.CheckError as e:
+        note(f"Checks could not run: {e}")
+        return 2, ""
+    found, errors = anomalies.run_anomaly_checks(checks, query, history)
     if record_history:
         anomalies.save_history(history, args.history)
 
@@ -365,6 +370,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="Where measurements are recorded between runs.")
     c.add_argument("--project-dir", default=".", help="dbt project directory.")
     c.add_argument("--profiles-dir", default=None, help="dbt profiles directory.")
+    c.add_argument("--database-url", default=os.environ.get("RUNTRIAGE_DATABASE_URL"),
+                   help="Query a database directly instead of through dbt (for checks with a `table`), "
+                        "e.g. sqlite:///warehouse.db or postgresql://... (needs runtriage[sql]).")
     _add_agent_args(c)
     c.set_defaults(func=cmd_check)
 

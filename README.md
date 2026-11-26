@@ -228,7 +228,7 @@ under *Apps → Incoming Webhooks*; treat its URL as a secret.
 ## Anomaly detection
 
 Some of the worst incidents fail nothing: the run is green and the data is wrong.
-`runtriage check` measures dbt models and reports anything unusual in the same five lines.
+`runtriage check` measures dbt models, or any database table, and reports anything unusual in the same five lines.
 
 ```bash
 mkdir -p .runtriage
@@ -246,13 +246,30 @@ EOF
 runtriage check              # after each dbt build; add --agent to investigate what it finds
 ```
 
-Row counts and null rates are compared with the project's own history. Each run records
-its measurements in `.runtriage/history.json`; once a check has three runs recorded, a
-value is flagged when it departs from the median of the last 14 (row count below
-`threshold` × usual or above usual ÷ `threshold`; null rate more than `threshold` above
-usual). A flagged value is not recorded, so a bad day does not become the baseline. Keep
-the history file between runs (in CI, cache it). Freshness and negative-value checks need
-no history. A check that cannot run is reported as a warning and makes the command exit 1.
+Row counts and null rates are compared with the project's own history in
+`.runtriage/history.json` (keep it between runs; in CI, cache it). A value is flagged when
+it departs from its baseline: row count below `threshold` × usual or above usual ÷
+`threshold`; null rate more than `threshold` above usual.
+
+- **Baseline:** the median of the same weekday once three exist, so a table that is
+  always small at weekends stops being flagged after its first few weekends. Before that,
+  the median of the last 14 runs, leaving out flagged values so a bad day does not become
+  normal. `"seasonality": "none"` on a check skips the weekday baseline.
+- Freshness and negative-value checks need no history.
+- A check that cannot run is reported as a warning and makes the command exit 1.
+
+**Without dbt** (for example, the tables your Dagster assets or Airflow tasks write): use
+`table` instead of `model`, and point `--database-url` (or `RUNTRIAGE_DATABASE_URL`) at the
+database. `sqlite:///path.db` works out of the box; other databases take any SQLAlchemy
+URL after `pip install "runtriage[sql]"` plus the driver.
+
+```bash
+echo '{"checks": [{"check_type": "row_count", "table": "analytics.orders"}]}' > checks.json
+runtriage check --checks checks.json --database-url postgresql://readonly@warehouse/analytics
+```
+
+Use a read-only database user: queries are parsed and refused if they could write, but
+the database's own permissions are the real guarantee.
 
 ## CLI reference
 
@@ -274,6 +291,7 @@ runtriage check [OPTIONS]
   --history PATH      Recorded measurements (default: .runtriage/history.json)
   --project-dir DIR   dbt project directory
   --profiles-dir DIR  dbt profiles directory
+  --database-url URL  Query a database directly (checks with a table), not through dbt
   (plus the agent options below)
 
 Agent options, for diagnose and check:
@@ -316,6 +334,7 @@ runtriage bench [OPTIONS]
 | `ANTHROPIC_API_KEY` | Claude | Anthropic API key (an `ant auth login` profile also works) |
 | `RUNTRIAGE_NO_DATA` | `--agent` | (optional) `1` hides row values from the model, `0` allows them; default: hidden when `CI` is set |
 | `SLACK_WEBHOOK_URL` | `--slack` | Slack incoming webhook URL |
+| `RUNTRIAGE_DATABASE_URL` | `check` | (optional) Database for checks with a `table` |
 | `DAGSTER_API_TOKEN` | `--dagster` | (Dagster+ only) API token |
 | `AIRFLOW_API_TOKEN` | `--airflow` | Bearer token (Airflow 3, or an auth manager that issues tokens) |
 | `AIRFLOW_USERNAME`, `AIRFLOW_PASSWORD` | `--airflow` | Basic auth (Airflow 2) |

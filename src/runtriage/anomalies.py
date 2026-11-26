@@ -1,14 +1,20 @@
 """Data anomaly checks: a second trigger for triage, for runs that succeed with wrong data.
 
 Row counts and null rates are compared with the project's own history, which
-`runtriage check` records on every run (the median of recent normal values).
-Freshness and negative-value checks need no history. A detected anomaly becomes a
-low-confidence symptom Diagnosis, so it is reported and escalated like a failed step.
+`runtriage check` records on every run. The baseline is the median of the same weekday
+once three of them exist (so a table that is always small at weekends is not flagged),
+otherwise the median of recent unflagged runs. Freshness and negative-value checks need
+no history. A detected anomaly becomes a low-confidence symptom Diagnosis, so it is
+reported and escalated like a failed step.
+
+Checks run through dbt (`model`) or straight against a database (`table` plus
+`--database-url`).
 """
 from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import statistics
 import subprocess
 from dataclasses import dataclass
@@ -21,8 +27,11 @@ from .guardrails import check_read_only_sql
 from .models import Confidence, Diagnosis, FailureType
 
 MIN_HISTORY = 3  # runs to record before a comparison means anything
-WINDOW = 14  # recent runs that make up the baseline
+WINDOW = 14  # recent runs that make up the everyday baseline
+WINDOW_WEEKS = 8  # how far back same-weekday values count
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+TABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 QueryFn = Callable[[str], list[dict[Any, Any]]]
 
@@ -38,10 +47,16 @@ class AnomalyType(str, Enum):
 @dataclass
 class AnomalyCheck:
     check_type: str  # row_count | null_rate | freshness | negative
-    model: str
+    model: str | None = None  # a dbt model, read through {{ ref() }}
     column: str | None = None
     threshold: float | None = None  # row_count: ratio to baseline (0.5); null_rate: absolute rise (0.1)
     max_age_hours: float | None = None  # freshness only
+    table: str | None = None  # instead of model: a table (or schema.table) read with --database-url
+    seasonality: str = "weekday"  # "weekday": compare with the same weekday once enough exist; "none"
+
+    @property
+    def name(self) -> str:
+        return self.model or self.table or "?"
 
 
 @dataclass
@@ -75,42 +90,109 @@ def dbt_query(project_dir: str, profiles_dir: str | None = None) -> QueryFn:
     return query
 
 
+def sql_query(url: str) -> QueryFn:
+    """Read-only queries straight against a database, for checks that do not go through dbt.
+
+    `sqlite:///path` uses Python's sqlite3, opened read-only. Any other SQLAlchemy URL
+    (postgresql://, snowflake://, ...) needs `pip install "runtriage[sql]"` plus the driver."""
+    if url.startswith("sqlite:///"):
+        path = url[len("sqlite:///"):]
+
+        def query(sql: str) -> list[dict[Any, Any]]:
+            check_read_only_sql(sql)
+            con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                cur = con.execute(sql)
+                names = [c[0] for c in cur.description or []]
+                return [dict(zip(names, row)) for row in cur.fetchall()]
+            except sqlite3.Error as e:
+                raise CheckError(str(e)) from e
+            finally:
+                con.close()
+        return query
+
+    try:
+        import sqlalchemy
+    except ImportError as e:
+        raise CheckError(f'{url.split(":")[0]} URLs need SQLAlchemy: pip install "runtriage[sql]"') from e
+    engine = sqlalchemy.create_engine(url)
+
+    def query(sql: str) -> list[dict[Any, Any]]:
+        check_read_only_sql(sql)
+        try:
+            with engine.connect() as con:
+                return [dict(row._mapping) for row in con.execute(sqlalchemy.text(sql))]
+        except sqlalchemy.exc.SQLAlchemyError as e:
+            raise CheckError(str(e).splitlines()[0]) from e
+    return query
+
+
 def _first_row(query: QueryFn, sql: str) -> list[Any]:
     rows = query(sql)
     return list(rows[0].values()) if rows else []
 
 
 def _key(check: AnomalyCheck) -> str:
-    return f"{check.check_type}:{check.model}" + (f".{check.column}" if check.column else "")
+    return f"{check.check_type}:{check.name}" + (f".{check.column}" if check.column else "")
 
 
-def _baseline(values: list[float]) -> float | None:
-    recent = values[-WINDOW:]
-    return statistics.median(recent) if len(recent) >= MIN_HISTORY else None
+def _entry(e: Any) -> dict[str, Any]:
+    """History written before timestamps was a bare number: unflagged, weekday unknown."""
+    return e if isinstance(e, dict) else {"v": e, "at": None, "flagged": False}
+
+
+def _baseline(past: list[Any], now: datetime, seasonality: str) -> tuple[float, str] | None:
+    """(baseline, how it was computed), or None while history is too short.
+
+    Same weekday first: every recorded value for that weekday in the last WINDOW_WEEKS,
+    flagged or not, so a weekly pattern becomes normal after about three weeks while the
+    median keeps one bad day from moving it. Otherwise the median of the last WINDOW runs,
+    leaving out flagged values, so a bad day does not become the baseline."""
+    entries = [_entry(e) for e in past]
+    if seasonality != "none":
+        cutoff = now - timedelta(weeks=WINDOW_WEEKS)
+        same = [e["v"] for e in entries if e["at"] and (at := datetime.fromisoformat(e["at"])) >= cutoff
+                and at.weekday() == now.weekday()]
+        if len(same) >= MIN_HISTORY:
+            return statistics.median(same), f"median of {len(same)} {DAYS[now.weekday()]} runs"
+    recent = [e["v"] for e in entries[-WINDOW:] if not e.get("flagged")]
+    if len(recent) >= MIN_HISTORY:
+        return statistics.median(recent), f"median of last {len(recent)} runs"
+    return None
+
+
+def _record(past: list[Any], value: float, now: datetime, flagged: bool) -> None:
+    past.append({"v": value, "at": now.isoformat(), "flagged": flagged})
 
 
 def _run_check(check: AnomalyCheck, query: QueryFn, history: dict[str, list[float]],
                now: datetime) -> Anomaly | None:
+    if not check.model and not check.table:
+        raise CheckError("a check needs a model or a table")
     for name in (check.model, check.column):
         if name is not None and not IDENTIFIER.match(name):
             raise CheckError(f"{name!r} is not a plain identifier")
+    if check.table is not None and not TABLE.match(check.table):
+        raise CheckError(f"{check.table!r} is not a plain table or schema.table name")
     if check.check_type != "row_count" and not check.column:
         raise CheckError(f"a {check.check_type} check needs a column")
-    ref = "{{ ref('" + check.model + "') }}"
-    where = check.model + (f".{check.column}" if check.column else "")
+    ref = check.table if check.table and not check.model else "{{ ref('" + check.model + "') }}"
+    model = check.name
+    where = model + (f".{check.column}" if check.column else "")
 
     if check.check_type == "row_count":
         [count] = _first_row(query, f"select count(*) as n from {ref}")
         past = history.setdefault(_key(check), [])
-        base = _baseline(past)
+        found = _baseline(past, now, check.seasonality)
         ratio = check.threshold or 0.5
-        if base and (count < base * ratio or count > base / ratio):
+        if found and found[0] and (count < found[0] * ratio or count > found[0] / ratio):
+            base, how = found
+            _record(past, count, now, flagged=True)
             kind = AnomalyType.ROW_COUNT_DROP if count < base else AnomalyType.ROW_COUNT_SPIKE
-            return Anomaly(kind, check.model, None,
-                           f"`{check.model}` has {count:,} rows, {count / base:.0%} of its usual {base:,.0f}.",
-                           f"row_count {where}: now {count}, median of last {len(past[-WINDOW:])} runs {base:g}",
-                           empty=count == 0)
-        past.append(count)
+            return Anomaly(kind, model, None,
+                           f"`{model}` has {count:,} rows, {count / base:.0%} of its usual {base:,.0f}.",
+                           f"row_count {where}: now {count}, {how} {base:g}", empty=count == 0)
+        _record(past, count, now, flagged=False)
         return None
 
     if check.check_type == "null_rate":
@@ -120,12 +202,14 @@ def _run_check(check: AnomalyCheck, query: QueryFn, history: dict[str, list[floa
             return None
         rate = nulls / total
         past = history.setdefault(_key(check), [])
-        base = _baseline(past)
-        if base is not None and rate - base > (check.threshold or 0.1):
-            return Anomaly(AnomalyType.NULL_RATE_SPIKE, check.model, check.column,
+        found = _baseline(past, now, check.seasonality)
+        if found is not None and rate - found[0] > (check.threshold or 0.1):
+            base, how = found
+            _record(past, rate, now, flagged=True)
+            return Anomaly(AnomalyType.NULL_RATE_SPIKE, model, check.column,
                            f"`{where}` is {rate:.0%} null, up from its usual {base:.0%}.",
-                           f"null_rate {where}: now {rate:.3f}, median of last {len(past[-WINDOW:])} runs {base:.3f}")
-        past.append(rate)
+                           f"null_rate {where}: now {rate:.3f}, {how} {base:.3f}")
+        _record(past, rate, now, flagged=False)
         return None
 
     if check.check_type == "freshness":
@@ -140,7 +224,7 @@ def _run_check(check: AnomalyCheck, query: QueryFn, history: dict[str, list[floa
         age = now - latest
         if age > timedelta(hours=check.max_age_hours):
             hours = age.total_seconds() / 3600
-            return Anomaly(AnomalyType.FRESHNESS_VIOLATION, check.model, check.column,
+            return Anomaly(AnomalyType.FRESHNESS_VIOLATION, model, check.column,
                            f"The newest `{where}` is {hours:.0f} hours old; the limit is {check.max_age_hours:g}.",
                            f"freshness {where}: latest value {latest.isoformat()}")
         return None
@@ -148,7 +232,7 @@ def _run_check(check: AnomalyCheck, query: QueryFn, history: dict[str, list[floa
     if check.check_type == "negative":
         [negatives] = _first_row(query, f"select count(*) as n from {ref} where {check.column} < 0")
         if negatives:
-            return Anomaly(AnomalyType.NEGATIVE_VALUES, check.model, check.column,
+            return Anomaly(AnomalyType.NEGATIVE_VALUES, model, check.column,
                            f"`{where}` has {negatives:,} negative values.",
                            f"negative {where}: {negatives} rows below zero")
         return None
@@ -158,9 +242,10 @@ def _run_check(check: AnomalyCheck, query: QueryFn, history: dict[str, list[floa
 
 def run_anomaly_checks(checks: list[AnomalyCheck], query: QueryFn, history: dict[str, list[float]],
                        now: datetime | None = None) -> tuple[list[Anomaly], list[str]]:
-    """Run every check. Returns (anomalies, errors) and adds normal measurements to `history`.
+    """Run every check. Returns (anomalies, errors) and records each measurement in `history`.
 
-    An anomalous measurement is not recorded, so a bad day does not become the baseline.
+    An anomalous measurement is recorded as flagged: it is left out of the everyday
+    baseline, so a bad day does not become the new normal.
     """
     now = now or datetime.now(timezone.utc)
     anomalies, errors = [], []

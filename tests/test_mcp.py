@@ -78,7 +78,7 @@ def test_check_data_does_not_record_history_unless_asked(tmp_path, monkeypatch):
 
     mcp_server.check_data(checks_path=str(checks), history_path=str(history), project_dir=str(tmp_path),
                           record_history=True)
-    assert json.loads(history.read_text()) == {"row_count:orders": [1000]}
+    assert [e["v"] for e in json.loads(history.read_text())["row_count:orders"]] == [1000]
 
 
 def test_check_data_reports_a_missing_config(tmp_path):

@@ -25,11 +25,14 @@ def test_row_count_needs_a_baseline_then_flags_a_drop_without_learning_from_it()
     for _ in range(3):
         found, errors = run_anomaly_checks(check, fake_query({"orders": [1000]}), history)
         assert found == [] and errors == []
-    assert history == {"row_count:orders": [1000, 1000, 1000]}
+    assert [e["v"] for e in history["row_count:orders"]] == [1000, 1000, 1000]
 
     [a], errors = run_anomaly_checks(check, fake_query({"orders": [200]}), history)
     assert errors == [] and a.model == "orders" and "20%" in a.description
-    assert history["row_count:orders"] == [1000, 1000, 1000]  # the bad value is not the new normal
+    # Recorded, but marked: the bad value is not the new normal.
+    assert history["row_count:orders"][-1]["v"] == 200 and history["row_count:orders"][-1]["flagged"]
+    [b], _ = run_anomaly_checks(check, fake_query({"orders": [200]}), history)
+    assert "1000" in b.evidence
 
 
 def test_null_rate_spike_and_freshness_and_negatives():
@@ -82,4 +85,99 @@ def test_check_command_records_history_and_reports(tmp_path, monkeypatch, capsys
     assert cli.main(["check"]) == 1
     out = capsys.readouterr().out
     assert "check_failed in orders" in out and "10%" in out
-    assert json.loads((tmp_path / ".runtriage" / "history.json").read_text()) == {"row_count:orders": [1000] * 3}
+    saved = json.loads((tmp_path / ".runtriage" / "history.json").read_text())["row_count:orders"]
+    assert [(e["v"], e["flagged"]) for e in saved] == [(1000, False)] * 3 + [(100, True)]
+    assert all("at" in e for e in saved)
+
+
+# ---------- baselines that know about weekdays ----------
+
+def _weeks(weekday_value: float, weekend_value: float, weeks: int = 3, end=datetime(2026, 11, 22, 6, tzinfo=timezone.utc)):
+    """`weeks` weeks of daily history ending the day before `end`; weekends smaller."""
+    out = []
+    for back in range(weeks * 7, 0, -1):
+        day = end - timedelta(days=back)
+        small = day.weekday() >= 5
+        out.append({"v": weekend_value if small else weekday_value, "at": day.isoformat(), "flagged": small})
+    return out
+
+
+def test_a_table_that_is_always_small_at_weekends_is_not_flagged_on_saturday():
+    saturday = datetime(2026, 11, 28, 6, tzinfo=timezone.utc)
+    history = {"row_count:orders": _weeks(1000, 300, end=saturday)}
+    found, _ = run_anomaly_checks([AnomalyCheck("row_count", "orders")], fake_query({"orders": [310]}),
+                                  history, now=saturday)
+    assert found == []
+
+
+def test_a_real_monday_drop_is_still_flagged_against_past_mondays():
+    monday = datetime(2026, 11, 23, 6, tzinfo=timezone.utc)
+    history = {"row_count:orders": _weeks(1000, 300, end=monday)}
+    [a], _ = run_anomaly_checks([AnomalyCheck("row_count", "orders")], fake_query({"orders": [200]}),
+                                history, now=monday)
+    assert "median of 3 Monday runs 1000" in a.evidence
+
+
+def test_seasonality_none_compares_with_recent_runs_only():
+    saturday = datetime(2026, 11, 28, 6, tzinfo=timezone.utc)
+    history = {"row_count:orders": _weeks(1000, 300, end=saturday)}
+    [a], _ = run_anomaly_checks([AnomalyCheck("row_count", "orders", seasonality="none")],
+                                fake_query({"orders": [310]}), history, now=saturday)
+    assert "median of last 10 runs 1000" in a.evidence  # weekends were flagged, so not in the baseline
+
+
+def test_history_written_before_timestamps_still_loads():
+    history = {"row_count:orders": [1000, 1000, 1000]}
+    [a], _ = run_anomaly_checks([AnomalyCheck("row_count", "orders")], fake_query({"orders": [100]}), history)
+    assert "median of last 3 runs 1000" in a.evidence
+
+
+# ---------- checks without dbt: straight against a database ----------
+
+def _sqlite(tmp_path, rows: int):
+    import sqlite3
+
+    path = tmp_path / "warehouse.db"
+    con = sqlite3.connect(path)
+    con.execute("create table if not exists orders (id integer, amount real)")
+    con.execute("delete from orders")
+    con.executemany("insert into orders values (?, ?)", [(i, 10.0) for i in range(rows)])
+    con.commit()
+    con.close()
+    return f"sqlite:///{path}"
+
+
+def test_table_checks_run_against_a_sqlite_database(tmp_path):
+    query = anomalies.sql_query(_sqlite(tmp_path, 1000))
+    history: dict = {}
+    check = [AnomalyCheck("row_count", table="orders")]
+    for _ in range(3):
+        assert run_anomaly_checks(check, query, history) == ([], [])
+    query = anomalies.sql_query(_sqlite(tmp_path, 100))
+    [a], errors = run_anomaly_checks(check, query, history)
+    assert errors == [] and a.model == "orders" and "10%" in a.description
+
+
+def test_the_sqlite_connection_is_read_only_and_writes_are_refused(tmp_path):
+    query = anomalies.sql_query(_sqlite(tmp_path, 5))
+    import pytest
+
+    with pytest.raises(Exception):
+        query("delete from orders")
+    assert query("select count(*) as n from orders") == [{"n": 5}]
+
+
+def test_a_check_needs_a_model_or_a_table():
+    _, [error] = run_anomaly_checks([AnomalyCheck("row_count")], fake_query({}), {})
+    assert "model or a table" in error
+
+
+def test_check_command_with_a_database_url(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "checks.json").write_text(json.dumps({"checks": [{"check_type": "row_count", "table": "orders"}]}))
+    url = _sqlite(tmp_path, 1000)
+    for _ in range(3):
+        assert cli.main(["check", "--checks", "checks.json", "--database-url", url]) == 0
+    _sqlite(tmp_path, 50)
+    assert cli.main(["check", "--checks", "checks.json", "--database-url", url]) == 1
+    assert "check_failed in orders" in capsys.readouterr().out

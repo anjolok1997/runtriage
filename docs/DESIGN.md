@@ -283,12 +283,24 @@ the numbers are wrong, and nobody finds out until someone questions a dashboard.
 *triage* work is identical once something has drawn attention to a step, so this is a new
 trigger into one diagnosis path, not a parallel system with its own reporting.
 
-*Baselines come from the project itself.* Each run records its measurements; a value is
-compared with the median of recent runs once three exist, and a flagged value is not
-recorded, so one bad day cannot become the new normal. The median is deliberately crude:
-it has no notion of weekday or seasonal patterns, and a table that legitimately halves at
-weekends will be flagged. Check queries are built only from validated identifiers and pass
-the same read-only parser as the agent's SQL.
+*Baselines come from the project itself.* Each run records its measurement with a
+timestamp and whether it was flagged. Once three values exist for the same weekday (in
+the last eight weeks), a new value is compared with their median; until then, with the
+median of the last 14 runs, leaving out flagged values.
+
+The asymmetry is deliberate. The everyday baseline ignores flagged values, so one bad day
+cannot become the new normal. The same-weekday baseline includes them, so a table that
+legitimately halves at weekends is flagged for its first two or three weekends, then
+learned; the median keeps a single bad Monday from moving the Monday baseline. An earlier
+version never recorded flagged values, which made a weekly pattern impossible to learn.
+`"seasonality": "none"` on a check turns the weekday baseline off. Monthly or holiday
+patterns are still not modelled.
+
+Checks reach data through dbt (`model`, read with `ref()`) or straight from a database
+(`table`, with `--database-url`), so steps that are not dbt models — a Dagster asset's
+output table, an Airflow load — can be checked too. Either way, queries are built only
+from validated identifiers and pass the same read-only parser as the agent's SQL; SQLite
+files are also opened read-only.
 
 ### D13 — Serve the tools over MCP; don't consume trackers over MCP
 
@@ -388,7 +400,7 @@ measured is worse than one that admits the gap.
 
 ### Measured
 
-- **113 tests**, 110 passing and 3 skipped pending a dbt environment.
+- **121 tests**, 118 passing and 3 skipped pending a dbt environment.
 - **MCP server**: each tool is tested directly, through the SDK's in-process client, and
   end to end by starting `runtriage mcp` as a subprocess and calling a tool over stdio.
 - **Signature coverage**: each of the 21 signatures has a test with a realistic error
@@ -442,7 +454,7 @@ verifier runs on a different model, and the package metadata is current).
 | **3** | The embedding path has never been exercised: the fusion logic is tested with a stand-in ranker, `EmbeddingIndex` itself is not. | `--embeddings` may need fixes on first use. Keyword search does not depend on it. |
 | **4** | The Airflow adapter is tested only against stand-in objects. | Unproven against a real Airflow install. The test says so in its docstring. |
 | **5** | Row data is hidden only when a CI environment is detected (or requested). | A scheduled job outside CI against production, with no `CI` variable, still sends rows unless `RUNTRIAGE_NO_DATA=1` is set. |
-| **6** | Anomaly checks only work on dbt projects, and only look at whole tables. | No checks for Dagster or Airflow steps that are not dbt models; no per-partition or per-day comparison. |
+| **6** | Anomaly checks look at whole tables, with weekly patterns only. | No per-partition comparison, no monthly or holiday seasonality. Database URLs other than `sqlite:///` (through SQLAlchemy) are untested against a real warehouse. |
 | **7** | The MCP server is tested with the MCP Python SDK's own client, not inside Claude Code or Cursor. | Protocol behaviour is covered; how each assistant chooses and phrases tool calls is not. Relative paths resolve against the directory the assistant starts the server in. |
 | **8** | The Slack alert is tested against a fake webhook, not a real workspace. | Message shape follows Slack's documented Block Kit format; how it renders, and webhook errors beyond a non-200 reply, are unchecked. |
 | **9** | Reading runs from Dagster (GraphQL) and Airflow (REST) is tested against recorded responses that follow each API's documentation, not against real instances. | Field names may differ by version; Airflow 3's `/api/v2` run ordering (`order_by=-start_date`) is unverified. A failed Airflow task's error is only as good as the last exception line in its log. |
