@@ -8,7 +8,7 @@
 | Feature | Commit | How far it is verified |
 |---|---|---|
 | MCP server (`runtriage mcp`) | `b682c75` | Tested in-process and end to end over stdio with the MCP SDK's own client. Not yet tried inside Claude Code or Cursor. |
-| Any OpenAI-compatible provider (`groq:`, `gemini:`, `ollama:`, `openrouter:`, `custom:`) | `29ea871` | Request and response shapes tested against fake HTTP. Never called a live model. |
+| Any OpenAI-compatible provider (`groq:`, `gemini:`, `ollama:`, `openrouter:`, `custom:`) | `29ea871` | Request and response shapes tested against fake HTTP. One local Ollama model (`qwen2.5:7b-instruct`) was run on the synthetic shop zoo; see the README. Groq, Gemini, and OpenRouter have not been called. |
 | Claude provider (`anthropic:<model>`) | `9485221` | Tested with the SDK's real response types and a fake client; the real SDK client is constructed. No live request sent. |
 | Row data hidden in CI; retrieved documents fenced | `8d49fb5` | Fully local; tested, including the whole suite run with `CI=true`. |
 | Recurrence and `runtriage resolve` | `dc181b4` | Fully local; tested through the CLI. |

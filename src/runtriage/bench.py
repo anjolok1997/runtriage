@@ -518,6 +518,13 @@ def evaluation_headline(summary: dict[str, Any]) -> str:
 def calibration_sentence(summary: dict[str, Any]) -> str:
     cal = summary["calibration"]
     verb = "was" if cal["confident_wrong"] == 1 else "were"
+    if summary.get("path") == "agent":
+        # calibration_ok is null when the case is labelled solvable_by_agent, so it
+        # cannot be read as "stayed below high confidence" the way the rules path can.
+        return (
+            f"On the {cal['unsolvable']} cases labelled beyond the rules layer, "
+            f"{cal['confident_wrong']} {verb} confident and wrong."
+        )
     return (
         f"On the {cal['unsolvable']} cases labelled beyond the rules layer, "
         f"{cal['calibration_ok']} stayed below a high-confidence answer, "

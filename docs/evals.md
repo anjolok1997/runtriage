@@ -134,17 +134,19 @@ The rules layer runs first. Cases it marks `needs_agent` are handed to
 `RUNTRIAGE_MODEL`. Cases it already resolves are not re-litigated.
 
 ```bash
-# local Ollama; nothing leaves the machine
-scripts/eval_agent.sh ollama:llama3.2
+# the published local run. Needs Ollama and the pulled model. CI does not run it.
+make eval-agent
 
-# a hosted key
+# any other provider:model. A hosted key stays on that machine.
 export GROQ_API_KEY=...
 scripts/eval_agent.sh groq:llama-3.3-70b-versatile
 ```
 
-That writes `bench_agent.json` and `bench_agent.md` (gitignored). Paste a
-table into the README only after a real run. The committed shop baseline is
-the rules path only.
+`make eval-agent` writes `demo_shop/live_agent.json` (model tag, digest, date,
+hardware, commit, per-case latency, verifier verdicts, and the raw diagnoses).
+`bench_agent.json` is the same run without that header and is gitignored.
+The committed shop baseline is the rules path only. CI checks that file and
+does not start Ollama.
 
 ## What this is not
 

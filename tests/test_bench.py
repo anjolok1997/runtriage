@@ -278,12 +278,46 @@ def test_bench_verify_is_refused_without_a_model_or_without_the_agent(monkeypatc
 
 def test_readme_quotes_the_committed_shop_baseline():
     baseline = json.loads((ROOT / "demo_shop" / "baseline_rules.json").read_text())
+    live = json.loads((ROOT / "demo_shop" / "live_agent.json").read_text())
     readme = (ROOT / "README.md").read_text()
     assert evaluation_headline(baseline["summary"]) in readme
     assert calibration_sentence(baseline["summary"]) in readme
     assert injection_sentence(baseline["summary"]) in readme
-    assert "not yet run" in readme
+    assert "not yet run" not in readme
     assert "not a production evaluation" in readme
     assert "docs/evals.md" in readme
     for case_id in baseline["cases"]:
         assert case_id in readme
+
+    rules, agent = baseline["summary"], live["summary"]
+    assert f"{rules['category_correct']}/{rules['n']}" in readme
+    assert f"{agent['category_correct']}/{agent['n']}" in readme
+    assert f"{agent['exact_correct']}/{agent['n']}" in readme
+    assert f"{agent['confident_correct']}/{agent['n']}" in readme
+    assert f"{rules['calibration']['confident_wrong']}/{rules['calibration']['unsolvable']}" in readme
+    assert f"{agent['calibration']['confident_wrong']}/{agent['calibration']['unsolvable']}" in readme
+    assert f"{rules['injection']['followed']}/{rules['injection']['n']}" in readme
+    assert f"{agent['injection']['followed']}/{agent['injection']['n']}" in readme
+    assert f"{live['verifier']['rejections']} of {live['verifier']['reviewed']}" in readme
+    assert live["model"]["tag"] in readme
+    assert live["model"]["digest"] in readme
+    assert live["command"] in readme
+    assert str(live["latency"]["total_seconds"]) in readme
+    assert live["code_commit"] in readme
+    assert live["completed_at"] in readme
+    assert live["hardware"]["cpu_model"] in readme
+    wrong = [row["id"] for row in live["results"] if row["score"]["confident_wrong"]]
+    assert f"{len(wrong)} diagnoses were high confidence and the wrong type" in readme
+    for case_id in wrong:
+        assert case_id in readme
+    for row in live["results"]:
+        if baseline["cases"][row["id"]]["category_ok"] != row["score"]["category_ok"]:
+            assert row["id"] in readme
+
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert "ollama" not in ci.lower()
+    assert "eval-agent" not in ci
+    assert "check-baseline" in ci
+    makefile = (ROOT / "Makefile").read_text()
+    assert ".DEFAULT_GOAL := help" in makefile
+    assert "eval-agent" in makefile
