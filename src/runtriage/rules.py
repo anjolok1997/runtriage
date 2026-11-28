@@ -25,6 +25,7 @@ class Signature:
 SIGNATURES: list[Signature] = [
     # Missing column, per adapter
     Signature(FailureType.MISSING_COLUMN, r'Referenced column "(?P<column>[^"]+)" not found', "missing_column"),  # DuckDB
+    Signature(FailureType.MISSING_COLUMN, r'does not have a column named "(?P<column>[^"]+)"', "missing_column"),  # DuckDB binder
     Signature(FailureType.MISSING_COLUMN, r'column "?(?:\w+\.)?(?P<column>\w+)"? does not exist', "missing_column"),  # Postgres
     Signature(FailureType.MISSING_COLUMN, r"Unrecognized name: (?P<column>\w+)", "missing_column"),  # BigQuery
     Signature(FailureType.MISSING_COLUMN, r"invalid identifier '(?:\w+\.)?(?P<column>\w+)'", "missing_column"),  # Snowflake
@@ -35,7 +36,7 @@ SIGNATURES: list[Signature] = [
     Signature(FailureType.MISSING_RELATION, r'relation "(?P<relation>[^"]+)" does not exist', "missing_table"),  # Postgres
     Signature(FailureType.MISSING_RELATION, r"Not found: Table (?P<relation>\S+)", "missing_table"),  # BigQuery
     # Type problems
-    Signature(FailureType.TYPE_MISMATCH, r"Could not convert string '(?P<value>[^']*)' to (?P<type>\w+)", "type_mismatch"),  # DuckDB
+    Signature(FailureType.TYPE_MISMATCH, r"Could not convert string '(?P<value>[^']*)' to (?P<type>\w+)(?: when casting from source column (?P<column>\w+))?", "type_mismatch"),  # DuckDB
     Signature(FailureType.TYPE_MISMATCH, r"invalid input syntax for type (?P<type>\w+)", "type_mismatch"),  # Postgres
     Signature(FailureType.TYPE_MISMATCH, r"Bad (?P<type>\w+) value", "type_mismatch"),  # BigQuery
     # Permissions

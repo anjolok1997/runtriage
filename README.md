@@ -141,6 +141,33 @@ the failed task's log: the last `SomeError: message` line in it.
 **Anything else:** write the [run record](src/runtriage/adapters/record.py) JSON yourself
 and pass it with `--run`.
 
+## Example pipeline
+
+[`demo_shop`](demo_shop/README.md) is a synthetic e-commerce pipeline: a seeded
+generator (customers, orders, payments, and a CDC-style change feed), dbt
+staging and marts, and a Dagster loader. It is fake data, scaled down to tens
+of orders a day so it builds quickly. It is not a production pipeline.
+
+DuckDB, no Docker:
+
+```bash
+python demo_shop/run_scenario.py --list
+python demo_shop/run_scenario.py renamed_column
+runtriage diagnose --project-dir demo_shop/.runs/renamed_column
+```
+
+Postgres, same models:
+
+```bash
+docker compose -f demo_shop/docker-compose.yml up --build
+```
+
+Breaks are scripted. A renamed column or a hole in the CDC feed is a real edit
+of the generated project, then `dbt build`. Quota, credentials, and planted
+ticket text are raised by the loader on every run (`demo_shop/warehouse.py`),
+because a local DuckDB file has no credit quota. The password in the compose
+file is a local demo password.
+
 ## RAG: Index external sources
 
 Sync your issue trackers and docs so the agent can find past incidents:
@@ -438,7 +465,7 @@ flowchart TB
 
 **Why it is shaped this way.** The run record is the pinch point: adapters are the only
 code that knows about Dagster or dbt, so a new orchestrator is one file. The rules layer
-sits in front of the agent so that anything matching one of its 21 signatures is answered
+sits in front of the agent so that anything matching one of its 22 signatures is answered
 with no API key and no cost; the agent is reserved for the cases that need reasoning. On
 the demo suites that split is 2 of 4 (Dagster) and 3 of 6 (dbt) resolved by rules alone —
 small samples, and the share on a real project is not yet measured. Guardrails sit under

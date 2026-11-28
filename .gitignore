@@ -10,6 +10,14 @@ demo_dbt/target/
 demo_dbt/logs/
 demo_dbt/*.duckdb
 demo_dbt/*.wal
+demo_shop/target/
+demo_shop/logs/
+demo_shop/*.duckdb
+demo_shop/*.wal
+demo_shop/seeds/*.csv
+demo_shop/volume_history.json
+demo_shop/.user.yml
+demo_shop/.runs/
 logs/
 traces/
 bench_results.json

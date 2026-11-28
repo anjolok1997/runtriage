@@ -1,0 +1,11 @@
+.git
+.venv
+**/__pycache__
+**/*.duckdb
+**/*.wal
+**/target
+**/logs
+.pytest_cache
+demo_shop/.runs
+demo_dbt/target
+*.egg-info
