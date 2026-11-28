@@ -83,3 +83,14 @@ and runs the same row-count check as `runtriage check`. Loader faults raise.
 
 `demo_shop/breaks.py` is also the breaker protocol `runtriage bench` loads when
 a case file sets `break:`. See that module's docstring.
+
+## Score the breaks
+
+The labelled set is `scenarios/zoo.yml`. What a case file must contain, and
+how to point the same command at your own failures, is
+[docs/evals.md](../docs/evals.md).
+
+```bash
+runtriage bench --scenarios demo_shop/scenarios --project demo_shop \
+  --check-baseline demo_shop/baseline_rules.json
+```

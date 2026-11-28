@@ -165,7 +165,11 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 def cmd_bench(args: argparse.Namespace) -> int:
     from .bench import run_benchmark
 
-    return run_benchmark(args.scenarios, args.project, args.results)
+    return run_benchmark(
+        args.scenarios, args.project, args.results,
+        check_baseline=args.check_baseline, write_baseline=args.write_baseline,
+        table_path=args.table, agent=args.agent,
+    )
 
 
 def cmd_index(args: argparse.Namespace) -> int:
@@ -353,10 +357,17 @@ def main(argv: list[str] | None = None) -> int:
     _add_agent_args(d)
     d.set_defaults(func=cmd_diagnose)
 
-    b = sub.add_parser("bench", help="Run the failure scenarios and record diagnoses.")
+    b = sub.add_parser("bench", help="Score labelled failures (rules path, or --agent). See docs/evals.md.")
     b.add_argument("--scenarios", default="scenarios")
-    b.add_argument("--project", default="demo_dbt")
+    b.add_argument("--project", default="demo_dbt", help="dbt project for edits and break cases.")
     b.add_argument("--results", default="bench_results.json")
+    b.add_argument("--table", default=None, help="Also write a markdown results table.")
+    b.add_argument("--check-baseline", default=None, dest="check_baseline",
+                   help="Exit 1 if a rules-path case regressed against this JSON file.")
+    b.add_argument("--write-baseline", default=None, dest="write_baseline",
+                   help="Write the rules-path scores as a baseline JSON file.")
+    b.add_argument("--agent", action="store_true",
+                   help="Hand needs_agent cases to RUNTRIAGE_MODEL. Not compared to the rules baseline.")
     b.set_defaults(func=cmd_bench)
 
     i = sub.add_parser("index", help="Sync external sources (Linear, Jira, Notion, GitHub) into a local search index.")

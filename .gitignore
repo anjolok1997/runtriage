@@ -21,6 +21,11 @@ demo_shop/.runs/
 logs/
 traces/
 bench_results.json
+bench_results.md
+shop_bench.json
+shop_bench.md
+bench_agent.json
+bench_agent.md
 runtriage.md
 dist/
 demo_dbt/.user.yml

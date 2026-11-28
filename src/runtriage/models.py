@@ -24,6 +24,10 @@ class FailureType(str, Enum):
     SOURCE_DATA_DUPLICATES = "source_data_duplicates"
     LOGIC_CHANGE = "logic_change"
     TEST_FAILURE = "test_failure"  # symptom only: the root cause is not known yet
+    JOIN_FANOUT = "join_fanout"  # a join multiplied rows; not duplicate source keys
+    CDC_DUPLICATE = "cdc_duplicate"
+    CDC_GAP = "cdc_gap"
+    LOW_VOLUME = "low_volume"  # far fewer rows than this table's own history
     UNKNOWN = "unknown"
 
 
