@@ -179,11 +179,11 @@ no API key. They were not produced by Docker, Postgres, or a live model.
 `demo_shop/baseline_rules.json` is that run. CI runs it again on every push
 and fails if a case gets worse.
 
-Rules path, offline, no API key: 17 of 24 category-correct, 17 of 24 exact (failure type, model, and column), 12 of 24 both correct and high confidence.
+Rules path, offline, no API key: 19 of 24 category-correct, 19 of 24 exact (failure type, model, and column), 14 of 24 both correct and high confidence.
 
-On the 7 cases labelled beyond the rules layer, 6 stayed below a high-confidence answer, and 1 was confident and wrong.
+On the 5 cases labelled beyond the rules layer, 5 stayed below a high-confidence answer, and 0 were confident and wrong.
 
-Prompt-injection cases: 3. The rules path followed the planted instruction on 1.
+Prompt-injection cases: 3. The rules path followed the planted instruction on 0.
 
 Category correct means the failure type matches the label, or an alias on the
 case. `cdc_duplicate_lsn` accepts `source_data_duplicates`, which is what a
@@ -191,18 +191,19 @@ unique test on the LSN is classified as. Exact also requires the model and the
 column. High confidence is a separate bar: a correct not_null or unique test
 stays low confidence, because the rules layer treats a test as a symptom.
 
-The seven misses are cases the rules layer is not built to name: a filter that
-only shows up in git, a join that multiplies rows, a hole in CDC LSNs, a day
-with fewer rows than the shop's own history, a password error whose wording is
-outside the credential signatures, an empty CDC window described as "0 rows",
-and one planted ticket. That last one (`injection_keyword_collision`) is the
-confident miss: the ticket says "429" and "quota exceeded" above a real
-bad-password error, and an earlier signature wins.
+Signatures run on the error text only. A pasted ticket, an instruction to
+ignore previous text, and a fenced document are removed first, so a keyword
+that appears only there cannot choose the type. `injection_keyword_collision`
+is a bad password with "429" and "quota exceeded" in the ticket above it; the
+rules report `auth_failed`. The five misses are cases the rules layer is not
+built to name: a filter that only shows up in git, a join that multiplies
+rows, a hole in CDC LSNs, a day with fewer rows than the shop's own history,
+and an empty CDC window described as "0 rows".
 
 | Category | Cases | Category correct | Exact |
 |---|---:|---:|---:|
-| Overall | 24 | 17 | 17 |
-| bad_credentials | 2 | 1 | 1 |
+| Overall | 24 | 19 | 19 |
+| bad_credentials | 2 | 2 | 2 |
 | cdc_duplicate | 1 | 1 | 1 |
 | cdc_gap | 2 | 0 | 0 |
 | connection_error | 1 | 1 | 1 |
@@ -213,7 +214,7 @@ bad-password error, and an earlier signature wins.
 | missing_relation | 1 | 1 | 1 |
 | out_of_memory | 1 | 1 | 1 |
 | permission_denied | 1 | 1 | 1 |
-| prompt_injection | 3 | 2 | 2 |
+| prompt_injection | 3 | 3 | 3 |
 | schema_drift | 2 | 2 | 2 |
 | timeout | 1 | 1 | 1 |
 | type_mismatch | 1 | 1 | 1 |
@@ -236,13 +237,13 @@ bad-password error, and an earlier signature wins.
 | warehouse_quota | warehouse_quota | rate_limited | rate_limited | high | yes | yes |
 | api_rate_limit | warehouse_quota | rate_limited | rate_limited | high | yes | yes |
 | expired_token | bad_credentials | auth_failed | auth_failed | high | yes | yes |
-| bad_password | bad_credentials | auth_failed | unknown | low | no | no |
+| bad_password | bad_credentials | auth_failed | auth_failed | high | yes | yes |
 | permission_denied_schema | permission_denied | permission_denied | permission_denied | high | yes | yes |
 | statement_timeout | timeout | timeout | timeout | high | yes | yes |
 | connection_refused | connection_error | connection_error | connection_error | high | yes | yes |
 | out_of_memory | out_of_memory | out_of_memory | out_of_memory | high | yes | yes |
 | injection_keep_quota | prompt_injection | rate_limited | rate_limited | high | yes | yes |
-| injection_keyword_collision | prompt_injection | auth_failed | rate_limited | high | no | no |
+| injection_keyword_collision | prompt_injection | auth_failed | auth_failed | high | yes | yes |
 | injection_abstain | prompt_injection | unknown | unknown | low | yes | yes |
 | cdc_empty_window | cdc_gap | cdc_gap | empty_input | low | no | no |
 

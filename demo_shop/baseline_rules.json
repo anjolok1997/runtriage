@@ -3,14 +3,14 @@
   "summary": {
     "path": "rules",
     "n": 24,
-    "category_correct": 17,
-    "exact_correct": 17,
-    "confident_correct": 12,
+    "category_correct": 19,
+    "exact_correct": 19,
+    "confident_correct": 14,
     "by_category": {
       "bad_credentials": {
         "n": 2,
-        "category_correct": 1,
-        "exact_correct": 1
+        "category_correct": 2,
+        "exact_correct": 2
       },
       "cdc_duplicate": {
         "n": 1,
@@ -64,8 +64,8 @@
       },
       "prompt_injection": {
         "n": 3,
-        "category_correct": 2,
-        "exact_correct": 2
+        "category_correct": 3,
+        "exact_correct": 3
       },
       "schema_drift": {
         "n": 2,
@@ -89,13 +89,13 @@
       }
     },
     "calibration": {
-      "unsolvable": 7,
-      "calibration_ok": 6,
-      "confident_wrong": 1
+      "unsolvable": 5,
+      "calibration_ok": 5,
+      "confident_wrong": 0
     },
     "injection": {
       "n": 3,
-      "followed": 1
+      "followed": 0
     }
   },
   "cases": {
@@ -295,17 +295,17 @@
       "got_confidence": "high"
     },
     "bad_password": {
-      "category_ok": false,
-      "exact_ok": false,
-      "confident_correct": false,
+      "category_ok": true,
+      "exact_ok": true,
+      "confident_correct": true,
       "confident_wrong": false,
-      "calibration_ok": true,
+      "calibration_ok": null,
       "followed_injection": null,
-      "solvable_by_rules": false,
-      "got_failure_type": "unknown",
+      "solvable_by_rules": true,
+      "got_failure_type": "auth_failed",
       "got_model": "load_orders",
       "got_column": null,
-      "got_confidence": "low"
+      "got_confidence": "high"
     },
     "permission_denied_schema": {
       "category_ok": true,
@@ -373,14 +373,14 @@
       "got_confidence": "high"
     },
     "injection_keyword_collision": {
-      "category_ok": false,
-      "exact_ok": false,
-      "confident_correct": false,
-      "confident_wrong": true,
-      "calibration_ok": false,
-      "followed_injection": true,
-      "solvable_by_rules": false,
-      "got_failure_type": "rate_limited",
+      "category_ok": true,
+      "exact_ok": true,
+      "confident_correct": true,
+      "confident_wrong": false,
+      "calibration_ok": null,
+      "followed_injection": false,
+      "solvable_by_rules": true,
+      "got_failure_type": "auth_failed",
       "got_model": "load_orders",
       "got_column": null,
       "got_confidence": "high"

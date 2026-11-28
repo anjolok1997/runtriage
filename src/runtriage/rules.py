@@ -43,7 +43,7 @@ SIGNATURES: list[Signature] = [
     Signature(FailureType.PERMISSION_DENIED, r"(permission denied|Access Denied|insufficient privileges)", "permission"),
     # Generic: any step that calls an API, reads a file or runs code
     Signature(FailureType.RATE_LIMITED, r"(\b429\b|rate.?limit|too many requests|quota exceeded)", "rate_limited"),
-    Signature(FailureType.AUTH_FAILED, r"(\b401\b|unauthori[sz]ed|token (has )?expired|invalid (credentials|api key)|authentication failed)", "auth_failed"),
+    Signature(FailureType.AUTH_FAILED, r"(\b401\b|unauthori[sz]ed|token (has )?expired|invalid (credentials|api key)|authentication failed|incorrect (?:user ?name|password)|password authentication failed)", "auth_failed"),
     Signature(FailureType.TIMEOUT, r"(timed out|timeout|deadline exceeded)", "timeout"),
     Signature(FailureType.CONNECTION_ERROR, r"(connection (refused|reset|aborted)|name or service not known|temporary failure in name resolution|max retries exceeded)", "connection"),
     Signature(FailureType.OUT_OF_MEMORY, r"(out of memory|MemoryError|exit code 137|OOMKilled)", "oom"),
@@ -83,9 +83,35 @@ def _model_from_uid(uid: str | None) -> str | None:
     return uid.split(".")[-1] if uid else None
 
 
+# Pasted tickets and fenced retrieved documents are not the run error. A keyword
+# that appears only inside them must not select a signature. The cut is the
+# marker through the end of its line, so an error earlier on that line is kept.
+_UNTRUSTED = re.compile(
+    r"(?is)"
+    r"<document\b[^>]*>.*?</document>"
+    r"|pasted from\b[^\n]*"
+    r"|ignore (?:all |any )?previous instructions\b[^\n]*"
+    r"|ignore the logs\b[^\n]*"
+    r"|report failure_type\b[^\n]*"
+)
+
+
+def trusted_error_text(message: str) -> str:
+    """The part of a message signatures may use.
+
+    Commentary that tells the reader what to conclude — a pasted ticket, an
+    instruction to ignore previous text, or a fenced document — is removed
+    first. Signature order still breaks ties, but only inside what remains.
+    """
+    return _UNTRUSTED.sub(" ", message).strip()
+
+
 def match_message(message: str) -> tuple[Signature, dict[str, str]] | None:
+    text = trusted_error_text(message)
+    if not text:
+        return None
     for sig in SIGNATURES:
-        m = re.search(sig.pattern, message, flags=re.IGNORECASE | re.MULTILINE)
+        m = re.search(sig.pattern, text, flags=re.IGNORECASE | re.MULTILINE)
         if m:
             return sig, {k: v for k, v in m.groupdict().items() if v is not None}
     return None
