@@ -6,10 +6,12 @@ from runtriage.rules import diagnose, match_message
 
 @pytest.mark.parametrize("message, ftype, column", [
     ('Binder Error: Referenced column "customer_id" not found in FROM clause!', FailureType.MISSING_COLUMN, "customer_id"),
+    ('Binder Error: Table "src" does not have a column named "customer_id"', FailureType.MISSING_COLUMN, "customer_id"),
     ('column "cust_id" does not exist', FailureType.MISSING_COLUMN, "cust_id"),
     ("Unrecognized name: order_total at [3:5]", FailureType.MISSING_COLUMN, "order_total"),
     ("SQL compilation error: invalid identifier 'O.AMOUNT'", FailureType.MISSING_COLUMN, "AMOUNT"),
     ("Could not convert string 'N/A' to INT32", FailureType.TYPE_MISMATCH, None),
+    ("Could not convert string 'N/A' to INT32 when casting from source column amount_cents", FailureType.TYPE_MISMATCH, "amount_cents"),
     ('relation "analytics.stg_orders" does not exist', FailureType.MISSING_RELATION, None),
     ("permission denied for schema raw", FailureType.PERMISSION_DENIED, None),
 ])

@@ -1,0 +1,60 @@
+version: 2
+
+seeds:
+  - name: raw_customers
+    description: Synthetic customers from demo_shop/generate.py. Not real people.
+    columns:
+      - name: id
+        data_tests: [unique, not_null]
+  - name: raw_orders
+    description: One row per order for the last 21 days ending 2026-11-27.
+  - name: raw_payments
+    description: One or two payments per order. Every third order is split in two.
+  - name: raw_cdc_orders
+    description: CDC-style change feed. LSNs are contiguous unless a break removes some.
+    columns:
+      - name: lsn
+        data_tests: [unique, not_null]
+
+models:
+  - name: stg_customers
+    description: One row per customer. A blank id becomes null here.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: email
+        description: customerN@example.com from the generator.
+  - name: stg_orders
+    description: One row per order, every status kept.
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests: [not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [placed, shipped, completed, returned]
+  - name: stg_payments
+    description: One row per payment. amount is euros; amount_cents is divided by 100.
+    columns:
+      - name: payment_id
+        data_tests: [unique, not_null]
+  - name: stg_cdc_orders
+    description: Latest CDC event per order, deletes removed.
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+  - name: orders
+    description: One row per order with the payments total. Payments are aggregated.
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+  - name: orders_today
+    description: Orders whose order_date is as_of_date (2026-11-27 unless overridden).
+  - name: customers
+    description: One row per customer with order count and lifetime value.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
