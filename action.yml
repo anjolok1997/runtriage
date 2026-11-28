@@ -23,7 +23,19 @@ runs:
     - name: Diagnose
       shell: bash
       run: |
-        runtriage diagnose --project-dir "${{ inputs.project-dir }}" --format markdown --output runtriage.md || true
+        code=0
+        runtriage diagnose --project-dir "${{ inputs.project-dir }}" --format markdown --output runtriage.md || code=$?
+        # 0: nothing failed. 1: a diagnosis was written. Those are the only successful
+        # outcomes. Exit 2 (bad invocation, unreadable run) and any other crash must
+        # fail this step; swallowing them makes the next line fail on a missing file.
+        if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
+          echo "::error::runtriage diagnose failed with exit code ${code}. A completed diagnosis exits 0 when nothing failed and 1 when it reports failures; any other code is an error, so no report was posted."
+          exit "$code"
+        fi
+        if [ ! -f runtriage.md ]; then
+          echo "::error::runtriage diagnose exited ${code} but did not write runtriage.md, so there is no report to publish."
+          exit 1
+        fi
         cat runtriage.md >> "$GITHUB_STEP_SUMMARY"
 
     - name: Comment on the pull request
