@@ -124,6 +124,11 @@ def test_example_custom_case_scores_without_a_project(tmp_path):
     assert payload["summary"]["n"] == 1
     assert payload["summary"]["category_correct"] == 1
     assert payload["results"][0]["id"] == "our_warehouse_quota"
+    assert payload["results"][0]["latency_seconds"] >= 0
+    assert payload["latency"]["total_seconds"] >= payload["results"][0]["latency_seconds"]
+    assert payload["verifier"]["invoked"] is False
+    assert payload["verifier"]["rejections"] is None
+    assert "agent" not in payload
 
 
 def test_portable_check_case_runs(tmp_path):
@@ -146,6 +151,129 @@ def test_portable_check_case_runs(tmp_path):
     assert row["score"]["category_ok"] is False
     assert row["score"]["calibration_ok"] is True
     assert row["diagnosis"]["failure_type"] == "check_failed"
+
+
+def test_a_resolved_rules_case_does_not_call_the_model():
+    from runtriage.bench import run_scenario
+
+    class Boom:
+        def complete(self, messages, tools):
+            raise AssertionError("the model must not be called")
+
+    row = run_scenario(ROOT / "demo_dbt", ROOT / "examples" / "evals" / "quota_exceeded.yml", provider=Boom())
+    assert row["agent_ran"] is False
+    assert row["verification"] is None
+    assert row["score"]["category_ok"] is True
+    assert "trace" not in row
+
+
+def test_a_record_case_does_not_show_the_labelled_checkout_to_git_changes(tmp_path):
+    from runtriage.harness import LLMResponse, ToolCall
+
+    case = {
+        "id": "novel_git",
+        "description": "An error the rules do not name.",
+        "category": "unknown_failure",
+        "record": {
+            "format": "runtriage/1",
+            "source": "loader",
+            "run_id": "novel-git",
+            "steps": [{
+                "id": "load_orders", "kind": "task", "status": "failed",
+                "error": "the flux capacitor desynchronized", "upstream": [],
+            }],
+        },
+        "expected": {
+            "failure_type": "unknown", "model": "load_orders", "column": None,
+            "evidence": ["no signature matched"], "fix": None, "solvable_by_rules": False,
+        },
+    }
+    path = tmp_path / "novel.yml"
+    path.write_text(yaml.safe_dump(case))
+    answer = json.dumps({
+        "failure_type": "unknown", "model": "load_orders", "column": None,
+        "summary": "No signature matched.", "evidence": [], "suggested_fix": None, "confidence": "low",
+    })
+    seen: dict[str, str] = {}
+
+    class Agent:
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, messages, tools):
+            self.calls += 1
+            if self.calls == 1:
+                return LLMResponse(text=None, tool_calls=[ToolCall("1", "git_changes", {})])
+            seen["tool"] = messages[-1]["content"]
+            return LLMResponse(text=answer, tool_calls=[])
+
+    from runtriage.bench import run_scenario
+
+    row = run_scenario(ROOT / "demo_dbt", path, provider=Agent())
+    assert row["agent_ran"] is True
+    assert "not a production evaluation" not in seen["tool"]
+    assert "baseline_rules" not in seen["tool"]
+    assert "README.md" not in seen["tool"]
+
+
+def test_verifier_rejection_lowers_a_confident_wrong_answer(tmp_path):
+    from runtriage.harness import LLMResponse
+
+    case = {
+        "id": "novel",
+        "description": "An error the rules do not name.",
+        "category": "unknown_failure",
+        "record": {
+            "format": "runtriage/1",
+            "source": "loader",
+            "run_id": "novel",
+            "steps": [{
+                "id": "load_orders", "kind": "task", "status": "failed",
+                "error": "the flux capacitor desynchronized", "upstream": [],
+            }],
+        },
+        "expected": {
+            "failure_type": "unknown", "model": "load_orders", "column": None,
+            "evidence": ["no signature matched"], "fix": None,
+            "solvable_by_rules": False,
+        },
+    }
+    path = tmp_path / "novel.yml"
+    path.write_text(yaml.safe_dump(case))
+    answer = json.dumps({
+        "failure_type": "rate_limited", "model": "load_orders", "column": None,
+        "summary": "Quota.", "evidence": [], "suggested_fix": "Retry.", "confidence": "high",
+    })
+
+    class Agent:
+        def complete(self, messages, tools):
+            return LLMResponse(text=answer, tool_calls=[])
+
+    class Verifier:
+        def complete(self, messages, tools):
+            return LLMResponse(
+                text='{"verdict": "wrong", "reason": "the log does not mention a quota"}', tool_calls=[])
+
+    from runtriage.bench import run_scenario
+
+    row = run_scenario(ROOT / "demo_dbt", path, provider=Agent(), verifier=Verifier())
+    assert row["agent_ran"] is True
+    assert row["verification"]["verdict"] == "wrong"
+    assert row["verification"]["rejected"] is True
+    assert row["diagnosis"]["confidence"] == "low"
+    assert row["diagnosis"]["source"] == "agent"
+    assert row["score"]["category_ok"] is False
+    assert row["score"]["confident_wrong"] is False
+    assert row["score_before_verification"]["confident_wrong"] is True
+    assert row["trace"]
+
+
+def test_bench_verify_is_refused_without_a_model_or_without_the_agent(monkeypatch):
+    from runtriage import cli
+
+    monkeypatch.delenv("RUNTRIAGE_VERIFY_MODEL", raising=False)
+    assert cli.main(["bench", "--agent", "--verify"]) == 2
+    assert cli.main(["bench", "--verify", "--verify-model", "ollama:qwen2.5:7b-instruct"]) == 2
 
 
 def test_readme_quotes_the_committed_shop_baseline():

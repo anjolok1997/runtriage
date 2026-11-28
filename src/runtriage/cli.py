@@ -165,10 +165,16 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 def cmd_bench(args: argparse.Namespace) -> int:
     from .bench import run_benchmark
 
+    verify_model = None
+    if args.verify:
+        verify_model = args.verify_model or os.environ.get("RUNTRIAGE_VERIFY_MODEL")
+        if not verify_model:
+            print("error: --verify needs --verify-model or RUNTRIAGE_VERIFY_MODEL.", file=sys.stderr)
+            return 2
     return run_benchmark(
         args.scenarios, args.project, args.results,
         check_baseline=args.check_baseline, write_baseline=args.write_baseline,
-        table_path=args.table, agent=args.agent,
+        table_path=args.table, agent=args.agent, verify_model=verify_model,
     )
 
 
@@ -368,6 +374,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="Write the rules-path scores as a baseline JSON file.")
     b.add_argument("--agent", action="store_true",
                    help="Hand needs_agent cases to RUNTRIAGE_MODEL. Not compared to the rules baseline.")
+    b.add_argument("--verify", action="store_true",
+                   help="Review agent diagnoses with --verify-model. Opt-in; CI does not use it.")
+    b.add_argument("--verify-model", default=None,
+                   help="provider:model for --verify. No default: a second opinion is not implied.")
     b.set_defaults(func=cmd_bench)
 
     i = sub.add_parser("index", help="Sync external sources (Linear, Jira, Notion, GitHub) into a local search index.")

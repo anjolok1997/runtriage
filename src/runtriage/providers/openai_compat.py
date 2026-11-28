@@ -55,7 +55,10 @@ class OpenAICompatProvider(LLMProvider):
                  price: tuple[float, float], client: httpx.Client | None = None):
         self.provider, self.model, self.api_key, self.price = provider, model, api_key, price
         self.base_url = base_url.rstrip("/")
-        self.client = client or httpx.Client(timeout=120.0)
+        # Hosted calls stay at 120s. A local CPU model can exceed that on one completion;
+        # RUNTRIAGE_HTTP_TIMEOUT raises the ceiling without changing the request.
+        timeout = float(os.environ.get("RUNTRIAGE_HTTP_TIMEOUT", "120"))
+        self.client = client or httpx.Client(timeout=timeout)
 
     def complete(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
         headers = {"Content-Type": "application/json"}
