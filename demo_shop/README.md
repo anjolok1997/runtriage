@@ -94,3 +94,13 @@ how to point the same command at your own failures, is
 runtriage bench --scenarios demo_shop/scenarios --project demo_shop \
   --check-baseline demo_shop/baseline_rules.json
 ```
+
+A green build can still be wrong. `runtriage watch .` (from this directory,
+after `dbt build`) looks for a volume drop, a replayed CDC insert, a join
+that multiplied rows, an undocumented column, and a day of orders with no
+CDC events. The labelled set, including two clean days that must stay quiet:
+
+```bash
+runtriage bench --scenarios demo_shop/watch_cases --project demo_shop \
+  --check-baseline demo_shop/baseline_watch.json
+```

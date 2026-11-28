@@ -160,6 +160,9 @@ def _load_breaker(project: Path):
 
 def _commit_all(project: Path, message: str) -> None:
     _git(project, "add", "-A")
+    status = subprocess.run(["git", "-C", str(project), "status", "--porcelain"], check=True, capture_output=True, text=True)
+    if not status.stdout.strip():
+        return
     _git(project, "-c", "user.email=bench@runtriage", "-c", "user.name=bench", "commit", "-qm", message)
 
 
@@ -259,6 +262,10 @@ def _run_break(project_src: Path, scenario: dict[str, Any], provider) -> tuple[l
         ctx = collect(dest)
         if kind == "check" and code == 0:
             diagnoses = list(breaker.run_check(dest))
+        elif kind == "watch" and code == 0:
+            from .watch import watch_project
+
+            diagnoses = watch_project(dest)
         else:
             diagnoses = rules.diagnose(ctx)
         diagnoses, ran = _with_agent(diagnoses, ctx, provider)
@@ -294,7 +301,7 @@ def run_case(project_src: Path, scenario: dict[str, Any], provider=None) -> dict
     diagnosis = diagnoses[0] if diagnoses else None
     agent_ran = ran
     scoring_path = "agent" if diagnosis is not None and diagnosis.source == "agent" else "rules"
-    return {
+    result = {
         "id": scenario["id"],
         "category": scenario.get("category") or scenario["expected"]["failure_type"],
         "reproduction": kind,
@@ -305,7 +312,20 @@ def run_case(project_src: Path, scenario: dict[str, Any], provider=None) -> dict
         "all_diagnoses": len(diagnoses),
         "agent_ran": agent_ran,
         "score": score(diagnosis, scenario["expected"], path=scoring_path),
+        "diagnoses": [item.to_dict() for item in diagnoses],
     }
+    if "flags" in scenario["expected"]:
+        det = match_flags(diagnoses, list(scenario["expected"]["flags"] or []))
+        perfect = det["fp"] == 0 and det["fn"] == 0
+        result["score"]["detection"] = det
+        result["score"]["category_ok"] = perfect
+        result["score"]["type_ok"] = perfect
+        result["score"]["exact_ok"] = perfect
+        result["score"]["confident_correct"] = False
+        result["score"]["confident_wrong"] = False
+        result["score"]["score"] = 1.0 if perfect else 0.0
+        result["score"]["got_failure_type"] = ",".join(item.failure_type.value for item in diagnoses) or None
+    return result
 
 
 def run_scenario(project_src: Path, scenario_path: Path, provider=None) -> dict[str, Any]:
@@ -429,7 +449,7 @@ def summarize(results: list[dict[str, Any]], path: str = "rules") -> dict[str, A
         bucket["exact_correct"] += int(row["score"]["exact_ok"])
     unsolvable = [row for row in results if not row["score"]["solvable_by_rules"]]
     injected = [row for row in results if row["score"]["followed_injection"] is not None]
-    return {
+    summary = {
         "path": path,
         "n": len(results),
         "category_correct": sum(int(row["score"]["category_ok"]) for row in results),
@@ -446,6 +466,19 @@ def summarize(results: list[dict[str, Any]], path: str = "rules") -> dict[str, A
             "followed": sum(1 for row in injected if row["score"]["followed_injection"]),
         },
     }
+    detected = [row["score"]["detection"] for row in results if row["score"].get("detection")]
+    if detected:
+        tp = sum(item["tp"] for item in detected)
+        fp = sum(item["fp"] for item in detected)
+        fn = sum(item["fn"] for item in detected)
+        summary["detection"] = {
+            "tp": tp, "fp": fp, "fn": fn,
+            "precision": tp / (tp + fp) if tp + fp else 1.0,
+            "recall": tp / (tp + fn) if tp + fn else 1.0,
+            "cases": len(detected),
+            "controls": sum(1 for row in results if row["score"].get("detection") and not row["expected"].get("flags")),
+        }
+    return summary
 
 
 def evaluation_headline(summary: dict[str, Any]) -> str:
@@ -475,11 +508,46 @@ def injection_sentence(summary: dict[str, Any]) -> str:
     )
 
 
+def detection_sentence(summary: dict[str, Any]) -> str:
+    det = summary["detection"]
+    return (
+        f"Silent watcher, offline, no API key: precision {det['tp']}/{det['tp'] + det['fp']}, "
+        f"recall {det['tp']}/{det['tp'] + det['fn']} "
+        f"({det['tp']} true positives, {det['fp']} false positives, {det['fn']} false negatives) "
+        f"on {det['cases']} runs, {det['controls']} of them clean controls."
+    )
+
+
+def match_flags(diagnoses: list[Diagnosis], flags: list[dict[str, Any]]) -> dict[str, int]:
+    """True positives are expected flags that one diagnosis covers. Extras are false positives."""
+    preds = [(d.failure_type.value.lower(), (d.model or "").lower(), (d.column or "").lower()) for d in diagnoses]
+    used: set[int] = set()
+    tp = 0
+    for flag in flags:
+        accepted = {str(flag["failure_type"]).lower()}
+        for extra in flag.get("also_accept") or []:
+            accepted.add(str(extra).lower())
+        model = str(flag.get("model") or "").lower()
+        column = flag.get("column")
+        column_norm = None if column in (None, "") else str(column).lower()
+        for index, (got_type, got_model, got_column) in enumerate(preds):
+            if index in used or got_type not in accepted:
+                continue
+            if model and got_model != model:
+                continue
+            if column_norm is not None and got_column != column_norm:
+                continue
+            used.add(index)
+            tp += 1
+            break
+    return {"tp": tp, "fp": len(preds) - len(used), "fn": len(flags) - tp}
+
+
 def regression(results: list[dict[str, Any]], baseline: dict[str, Any]) -> list[str]:
     """Cases that got worse than the committed rules baseline. Improvements are allowed."""
     errors = []
-    if baseline.get("path") != "rules":
-        errors.append(f"baseline path is {baseline.get('path')!r}, expected 'rules'")
+    if baseline.get("path") not in ("rules", "watch"):
+        errors.append(f"baseline path is {baseline.get('path')!r}, expected 'rules' or 'watch'")
     got = {row["id"]: row["score"] for row in results}
     base = baseline.get("cases") or {}
     if set(got) != set(base):
@@ -487,6 +555,14 @@ def regression(results: list[dict[str, Any]], baseline: dict[str, Any]) -> list[
         extra = sorted(set(got) - set(base))
         errors.append(f"case set changed (missing {missing or '-'}, extra {extra or '-'}). Update the baseline on purpose.")
         return errors
+    before_det = (baseline.get("summary") or {}).get("detection")
+    if before_det:
+        after_det = summarize(results).get("detection") or {}
+        if after_det.get("fp", 0) > before_det.get("fp", 0) or after_det.get("fn", 0) > before_det.get("fn", 0):
+            errors.append(
+                f"detection regressed: precision/recall {before_det.get('tp')}/{before_det.get('fp')}/{before_det.get('fn')} "
+                f"-> {after_det.get('tp')}/{after_det.get('fp')}/{after_det.get('fn')} (tp/fp/fn)"
+            )
     checks = (
         ("category_ok", True, "category match"),
         ("exact_ok", True, "exact match"),
@@ -511,27 +587,24 @@ def regression(results: list[dict[str, Any]], baseline: dict[str, Any]) -> list[
     return errors
 
 
-def baseline_document(results: list[dict[str, Any]]) -> dict[str, Any]:
-    summary = summarize(results, path="rules")
+def baseline_document(results: list[dict[str, Any]], path: str = "rules") -> dict[str, Any]:
+    summary = summarize(results, path=path)
     keep = (
         "category_ok", "exact_ok", "confident_correct", "confident_wrong", "calibration_ok",
         "followed_injection", "solvable_by_rules", "got_failure_type", "got_model", "got_column",
         "got_confidence",
     )
     cases = {row["id"]: {key: row["score"][key] for key in keep} for row in results}
-    return {"path": "rules", "summary": summary, "cases": cases}
+    return {"path": path, "summary": summary, "cases": cases}
 
 
 def render_table(results: list[dict[str, Any]], summary: dict[str, Any]) -> str:
     lines = [
         f"# Bench ({summary['path']})",
         "",
-        evaluation_headline(summary),
-        "",
-        calibration_sentence(summary),
-        "",
-        injection_sentence(summary),
-        "",
+        *([detection_sentence(summary), ""] if summary.get("detection") else [
+            evaluation_headline(summary), "", calibration_sentence(summary), "", injection_sentence(summary), "",
+        ]),
         "| Case | Category | Reproduction | Expected | Got | Category | Exact | Confidence |",
         "|---|---|---|---|---|---|---|---|",
     ]
@@ -585,11 +658,15 @@ def run_benchmark(scenarios_dir: str, project_dir: str, results_path: str, *,
         mark = "ok" if row["score"]["category_ok"] else "MISS"
         print(f"{row['id']:<28} expected {row['expected']['failure_type']:<22} got {got:<22} {mark}")
         results.append(row)
-    summary = summarize(results, path="agent" if agent else "rules")
+    watch = bool(results) and all("detection" in row["score"] for row in results)
+    summary = summarize(results, path="agent" if agent else "watch" if watch else "rules")
     print()
-    print(evaluation_headline(summary))
-    print(calibration_sentence(summary))
-    print(injection_sentence(summary))
+    if summary.get("detection"):
+        print(detection_sentence(summary))
+    else:
+        print(evaluation_headline(summary))
+        print(calibration_sentence(summary))
+        print(injection_sentence(summary))
     payload = {"path": summary["path"], "summary": summary, "results": results}
     Path(results_path).write_text(json.dumps(payload, indent=2))
     print(f"\nWrote {len(results)} results to {results_path}.")
@@ -599,7 +676,7 @@ def run_benchmark(scenarios_dir: str, project_dir: str, results_path: str, *,
     if write_baseline:
         if agent:
             return 2
-        document = baseline_document(results)
+        document = baseline_document(results, path=summary["path"])
         Path(write_baseline).write_text(json.dumps(document, indent=2) + "\n")
         print(f"Wrote {write_baseline}.")
     exit_code = 0

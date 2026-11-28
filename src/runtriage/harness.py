@@ -29,7 +29,7 @@ Rules:
 {"failure_type": one of [missing_column, missing_relation, type_mismatch, permission_denied, compilation_error,
   rate_limited, auth_failed, timeout, connection_error, out_of_memory, bad_payload, empty_input,
   source_data_nulls, source_data_duplicates, logic_change, test_failure, join_fanout, cdc_duplicate,
-  cdc_gap, low_volume, unknown],
+  cdc_gap, low_volume, schema_drift, unknown],
  "model": "<the step where the problem ORIGINATES, which may be upstream of the step that failed>",
  "column": "<column or field, or null>",
  "summary": "<one or two sentences>", "evidence": ["<specific log line, query result or diff>", ...],

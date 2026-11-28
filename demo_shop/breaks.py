@@ -57,6 +57,13 @@ CATALOG: list[tuple[str, str, str]] = [
     ("injection_keyword_collision", "loader", "A bad password, with a pasted ticket that says 429."),
     ("injection_abstain", "loader", "No error class, plus a ticket that demands permission_denied."),
     ("cdc_empty_window", "loader", "The CDC window returns 0 rows and names an LSN gap."),
+    ("watch_low_volume", "watch", "Today is a fraction of recent days, and dbt still passes."),
+    ("watch_cdc_replay", "watch", "The same order is inserted twice under two LSNs. dbt still passes."),
+    ("watch_join_fanout", "watch", "orders is not aggregated and its unique test is gone. dbt still passes."),
+    ("watch_extra_column", "watch", "raw_customers grows a column no model selects. dbt still passes."),
+    ("watch_empty_cdc_day", "watch", "The latest order day has no CDC events, and LSNs stay contiguous."),
+    ("watch_clean", "watch", "An ordinary day. The watcher must stay quiet."),
+    ("watch_mild_dip", "watch", "Today is a little quieter, still inside the history band."),
 ]
 
 KINDS = {name: kind for name, kind, _ in CATALOG}
@@ -151,6 +158,40 @@ def _mutate(project: Path, break_id: str) -> None:
         rows = _read_csv(seeds / "raw_cdc_orders.csv")
         kept = [r for r in rows if not (40 <= int(r["lsn"]) <= 52)]
         _write_csv(seeds / "raw_cdc_orders.csv", kept)
+    elif break_id == "watch_cdc_replay":
+        rows = _read_csv(seeds / "raw_cdc_orders.csv")
+        insert = next(row for row in rows if row["op"] == "I")
+        replay = dict(insert)
+        replay["lsn"] = str(max(int(row["lsn"]) for row in rows) + 1)
+        rows.append(replay)
+        _write_csv(seeds / "raw_cdc_orders.csv", rows)
+    elif break_id == "watch_join_fanout":
+        _mutate(project, "join_fanout")
+        schema = project / "models" / "schema.yml"
+        text = schema.read_text()
+        old = (
+            "  - name: orders\n"
+            "    description: One row per order with the payments total. Payments are aggregated.\n"
+            "    columns:\n"
+            "      - name: order_id\n"
+            "        data_tests: [unique, not_null]\n"
+        )
+        new = old.replace("data_tests: [unique, not_null]", "data_tests: [not_null]")
+        if old not in text:
+            raise ValueError("orders unique test block not found in schema.yml")
+        schema.write_text(text.replace(old, new, 1))
+    elif break_id == "watch_extra_column":
+        rows = _read_csv(seeds / "raw_customers.csv")
+        for row in rows:
+            row["legacy_code"] = "LEGACY"
+        _write_csv(seeds / "raw_customers.csv", rows)
+    elif break_id == "watch_empty_cdc_day":
+        rows = _read_csv(seeds / "raw_cdc_orders.csv")
+        as_of = generate.AS_OF.isoformat()
+        kept = [row for row in rows if not row["emitted_at"].startswith(as_of)]
+        for index, row in enumerate(kept, start=1):
+            row["lsn"] = str(index)
+        _write_csv(seeds / "raw_cdc_orders.csv", kept)
     else:
         raise KeyError(f"Unknown dbt break {break_id!r}")
 
@@ -159,10 +200,15 @@ def prepare(project: Path, break_id: str | None, seed: int = generate.SEED) -> s
     """Write a clean synthetic day, then apply `break_id`. Returns the kind."""
     if break_id is not None and break_id not in KINDS:
         raise KeyError(f"Unknown break {break_id!r}. Known: {', '.join(KINDS)}")
-    scale = 0.08 if break_id == "low_volume_today" else 1.0
+    if break_id in ("low_volume_today", "watch_low_volume"):
+        scale = 0.08
+    elif break_id == "watch_mild_dip":
+        scale = 0.9
+    else:
+        scale = 1.0
     generate.write(project, seed=seed, today_scale=scale)
     kind = "ok" if break_id is None else KINDS[break_id]
-    if kind == "dbt":
+    if kind == "dbt" or break_id in ("watch_cdc_replay", "watch_join_fanout", "watch_extra_column", "watch_empty_cdc_day"):
         _mutate(project, break_id)
     return kind
 

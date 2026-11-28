@@ -1,0 +1,153 @@
+{
+  "path": "watch",
+  "summary": {
+    "path": "watch",
+    "n": 7,
+    "category_correct": 7,
+    "exact_correct": 7,
+    "confident_correct": 0,
+    "by_category": {
+      "cdc_duplicate": {
+        "n": 1,
+        "category_correct": 1,
+        "exact_correct": 1
+      },
+      "cdc_gap": {
+        "n": 1,
+        "category_correct": 1,
+        "exact_correct": 1
+      },
+      "control": {
+        "n": 2,
+        "category_correct": 2,
+        "exact_correct": 2
+      },
+      "join_fanout": {
+        "n": 1,
+        "category_correct": 1,
+        "exact_correct": 1
+      },
+      "low_volume": {
+        "n": 1,
+        "category_correct": 1,
+        "exact_correct": 1
+      },
+      "schema_drift": {
+        "n": 1,
+        "category_correct": 1,
+        "exact_correct": 1
+      }
+    },
+    "calibration": {
+      "unsolvable": 0,
+      "calibration_ok": 0,
+      "confident_wrong": 0
+    },
+    "injection": {
+      "n": 0,
+      "followed": 0
+    },
+    "detection": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "cases": 7,
+      "controls": 2
+    }
+  },
+  "cases": {
+    "watch_low_volume": {
+      "category_ok": true,
+      "exact_ok": true,
+      "confident_correct": false,
+      "confident_wrong": false,
+      "calibration_ok": null,
+      "followed_injection": null,
+      "solvable_by_rules": true,
+      "got_failure_type": "low_volume",
+      "got_model": "orders_today",
+      "got_column": null,
+      "got_confidence": "low"
+    },
+    "watch_cdc_replay": {
+      "category_ok": true,
+      "exact_ok": true,
+      "confident_correct": false,
+      "confident_wrong": false,
+      "calibration_ok": null,
+      "followed_injection": null,
+      "solvable_by_rules": true,
+      "got_failure_type": "cdc_duplicate",
+      "got_model": "raw_cdc_orders",
+      "got_column": "order_id",
+      "got_confidence": "low"
+    },
+    "watch_join_fanout": {
+      "category_ok": true,
+      "exact_ok": true,
+      "confident_correct": false,
+      "confident_wrong": false,
+      "calibration_ok": null,
+      "followed_injection": null,
+      "solvable_by_rules": true,
+      "got_failure_type": "join_fanout",
+      "got_model": "orders",
+      "got_column": "order_id",
+      "got_confidence": "low"
+    },
+    "watch_extra_column": {
+      "category_ok": true,
+      "exact_ok": true,
+      "confident_correct": false,
+      "confident_wrong": false,
+      "calibration_ok": null,
+      "followed_injection": null,
+      "solvable_by_rules": true,
+      "got_failure_type": "schema_drift",
+      "got_model": "raw_customers",
+      "got_column": "legacy_code",
+      "got_confidence": "low"
+    },
+    "watch_empty_cdc_day": {
+      "category_ok": true,
+      "exact_ok": true,
+      "confident_correct": false,
+      "confident_wrong": false,
+      "calibration_ok": null,
+      "followed_injection": null,
+      "solvable_by_rules": true,
+      "got_failure_type": "cdc_gap",
+      "got_model": "raw_cdc_orders",
+      "got_column": "emitted_at",
+      "got_confidence": "low"
+    },
+    "watch_clean": {
+      "category_ok": true,
+      "exact_ok": true,
+      "confident_correct": false,
+      "confident_wrong": false,
+      "calibration_ok": null,
+      "followed_injection": null,
+      "solvable_by_rules": true,
+      "got_failure_type": null,
+      "got_model": null,
+      "got_column": null,
+      "got_confidence": null
+    },
+    "watch_mild_dip": {
+      "category_ok": true,
+      "exact_ok": true,
+      "confident_correct": false,
+      "confident_wrong": false,
+      "calibration_ok": null,
+      "followed_injection": null,
+      "solvable_by_rules": true,
+      "got_failure_type": null,
+      "got_model": null,
+      "got_column": null,
+      "got_confidence": null
+    }
+  }
+}

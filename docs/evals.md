@@ -111,6 +111,16 @@ def run_check(project) -> list[Diagnosis]:
 `KINDS` maps a break id to that return value so a loader fault does not need a
 dbt build. See `demo_shop/breaks.py`.
 
+## Silent runs
+
+`runtriage watch <project>` scores a build that passed. A case for that bench
+sets `break:` to a shop break of kind `watch` and lists `expected.flags`. An
+empty `flags` list is a clean control: any diagnosis is a false positive.
+Precision and recall are `true positives / (true positives + false positives)`
+and `true positives / (true positives + false negatives)` across the directory.
+`demo_shop/watch_cases` is the published set. It is separate from the failure
+zoo, so a watcher change does not move the rules-path baseline.
+
 ## How a case is scored
 
 Category match: the diagnosis type equals `expected.failure_type` or an alias

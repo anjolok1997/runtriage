@@ -28,6 +28,7 @@ class FailureType(str, Enum):
     CDC_DUPLICATE = "cdc_duplicate"
     CDC_GAP = "cdc_gap"
     LOW_VOLUME = "low_volume"  # far fewer rows than this table's own history
+    SCHEMA_DRIFT = "schema_drift"  # a column the project does not know about
     UNKNOWN = "unknown"
 
 
