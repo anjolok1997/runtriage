@@ -26,6 +26,7 @@ jobs:
       - run: python -m pytest -q
       - run: runtriage bench --results bench_results.json
       - run: runtriage bench --scenarios demo_shop/scenarios --project demo_shop --results shop_bench.json --table shop_bench.md --check-baseline demo_shop/baseline_rules.json
+      - run: runtriage bench --scenarios demo_shop/watch_cases --project demo_shop --results watch_bench.json --table watch_bench.md --check-baseline demo_shop/baseline_watch.json
       - uses: actions/upload-artifact@v4
         with:
           name: bench-results
@@ -33,3 +34,5 @@ jobs:
             bench_results.json
             shop_bench.json
             shop_bench.md
+            watch_bench.json
+            watch_bench.md

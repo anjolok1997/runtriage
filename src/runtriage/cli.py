@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -279,6 +280,47 @@ def run_checks(args: argparse.Namespace, record_history: bool = True,
     return 1, "\n".join(out)
 
 
+def cmd_watch(args: argparse.Namespace) -> int:
+    """Inspect a successful run for data that is wrong even though the run passed."""
+    from .watch import run_succeeded, watch_project
+
+    target = Path(args.target)
+    project = Path(args.project_dir) if args.project_dir else None
+    if target.is_file():
+        record = json.loads(target.read_text())
+        from .adapters.record import context_from_record
+
+        ctx = context_from_record(record, str(project or target.parent))
+        if ctx.has_failures:
+            print("This run failed. Use `runtriage diagnose` for the failure.", file=sys.stderr)
+            return 2
+        project = project or target.parent
+    else:
+        project = target
+        results_path = project / "target" / "run_results.json"
+        if results_path.exists():
+            succeeded = run_succeeded(json.loads(results_path.read_text()))
+            if succeeded is False:
+                print("The last dbt build in this project failed. Use `runtriage diagnose`.", file=sys.stderr)
+                return 2
+    try:
+        diagnoses = watch_project(project, history_path=args.history)
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.agent:
+        from .adapters.dbt import collect
+
+        ctx = collect(project)
+        diagnoses = _escalate(ctx, diagnoses, args)
+    text = report.to_text(diagnoses, verbose=args.verbose)
+    if text:
+        print(text)
+    elif not diagnoses:
+        print("No silent anomalies.")
+    return 1 if diagnoses else 0
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     """Compare data with its recorded history; report anomalies as five-line symptoms."""
     code, text = run_checks(args)
@@ -375,6 +417,13 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("--incidents", default=None, help="Path to local incident notes directory.")
     i.add_argument("--embeddings", action="store_true", help="Also build an embedding index for semantic search.")
     i.set_defaults(func=cmd_index)
+
+    w = sub.add_parser("watch", help="Inspect a successful run for suspicious data (volume, CDC, fanout, schema).")
+    w.add_argument("target", help="dbt project directory, or a run record JSON of a successful run.")
+    w.add_argument("--project-dir", default=None, help="With a run record: the dbt project that was built.")
+    w.add_argument("--history", default=None, help="Volume history JSON (default: <project>/volume_history.json).")
+    _add_agent_args(w)
+    w.set_defaults(func=cmd_watch)
 
     c = sub.add_parser("check", help="Check dbt models or database tables for data anomalies against their recorded history.")
     c.add_argument("--checks", default=".runtriage/checks.json", help="Path to checks config file.")

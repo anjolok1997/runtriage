@@ -247,6 +247,37 @@ and an empty CDC window described as "0 rows".
 | injection_abstain | prompt_injection | unknown | unknown | low | yes | yes |
 | cdc_empty_window | cdc_gap | cdc_gap | empty_input | low | no | no |
 
+## Silent watcher
+
+`runtriage watch` is for a run that succeeded. It reads the warehouse with the
+same read-only SQL check the agent uses, and reports a low-confidence symptom
+through the same five-line report. It looks for a volume drop against the
+project's own history, a CDC order inserted more than once, a CDC day with
+orders and no events, a mart with more rows than its staging model, and a
+seed column no model and no schema doc mentions.
+
+```bash
+runtriage watch demo_shop
+runtriage watch run.json --project-dir demo_shop   # the record must be a success
+runtriage watch demo_shop --agent                  # optional: investigate what it flags
+```
+
+A failed run is refused: that is `runtriage diagnose`. These numbers are the
+watcher on seven scripted shop runs (five bad days, two clean controls),
+offline, no API key. They are not a production evaluation.
+
+Silent watcher, offline, no API key: precision 5/5, recall 5/5 (5 true positives, 0 false positives, 0 false negatives) on 7 runs, 2 of them clean controls.
+
+| Run | What is wrong | Build | Watcher |
+|---|---|---|---|
+| watch_low_volume | orders_today far below its history | pass | low_volume |
+| watch_cdc_replay | one order inserted twice | pass | cdc_duplicate |
+| watch_join_fanout | payments joined without aggregating, unique test removed | pass | join_fanout |
+| watch_extra_column | raw_customers.legacy_code is undocumented | pass | schema_drift |
+| watch_empty_cdc_day | latest order day has no CDC events | pass | cdc_gap |
+| watch_clean | nothing | pass | no flag |
+| watch_mild_dip | today is 90% of normal, inside the band | pass | no flag |
+
 LLM agent: not yet run. Where the rules layer sets `needs_agent`, the agent
 path is:
 
@@ -447,6 +478,12 @@ runtriage resolve "WHAT FIXED IT" [OPTIONS]
 
 runtriage mcp
   Serve diagnose_run, search_knowledge and check_data as MCP tools over stdio
+
+runtriage watch TARGET
+  TARGET              dbt project directory, or a successful run record
+  --project-dir DIR   With a run record: the project that was built
+  --history PATH      Volume history (default: <project>/volume_history.json)
+  (plus the agent options)
 
 runtriage bench [OPTIONS]
   --scenarios DIR       Failure cases (default: scenarios/). See docs/evals.md.

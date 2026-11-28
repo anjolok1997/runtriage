@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "demo_shop"))
 
 from runtriage.bench import (  # noqa: E402
     calibration_sentence,
+    detection_sentence,
     evaluation_headline,
     injection_sentence,
     iter_cases,
@@ -107,7 +108,7 @@ def test_a_case_needs_one_reproduction_and_evidence():
 
 def test_shop_zoo_covers_every_break_and_the_required_categories():
     cases = [case for _, case in iter_cases(ROOT / "demo_shop" / "scenarios")]
-    assert {case["break"] for case in cases} == set(breaks.KINDS)
+    assert {case["break"] for case in cases} == {name for name, kind, _ in breaks.CATALOG if kind != "watch"}
     assert 20 <= len(cases) <= 30
     required = {
         "warehouse_quota", "schema_drift", "bad_credentials", "failing_dbt_test",
@@ -159,3 +160,5 @@ def test_readme_quotes_the_committed_shop_baseline():
     assert "docs/evals.md" in readme
     for case_id in baseline["cases"]:
         assert case_id in readme
+    watch = json.loads((ROOT / "demo_shop" / "baseline_watch.json").read_text())
+    assert detection_sentence(watch["summary"]) in readme

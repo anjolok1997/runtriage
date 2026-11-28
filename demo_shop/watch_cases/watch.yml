@@ -1,0 +1,98 @@
+# Successful runs. `flags` is what the watcher should report. An empty list is a
+# clean control: any diagnosis is a false positive.
+- id: watch_low_volume
+  description: Today's orders are a small fraction of recent days. dbt tests still pass.
+  category: low_volume
+  break: watch_low_volume
+  expected:
+    failure_type: low_volume
+    model: orders_today
+    column: null
+    flags:
+      - {failure_type: low_volume, model: orders_today}
+    evidence:
+      - "orders_today is well under half the median of volume_history.json."
+    fix: Find which extract dropped the day before backfilling.
+    solvable_by_rules: true
+- id: watch_cdc_replay
+  description: One order is inserted twice, under two LSNs. The unique test on LSN still passes, and dedupe hides it from the mart.
+  category: cdc_duplicate
+  break: watch_cdc_replay
+  expected:
+    failure_type: cdc_duplicate
+    model: raw_cdc_orders
+    column: order_id
+    flags:
+      - {failure_type: cdc_duplicate, model: raw_cdc_orders, column: order_id}
+    evidence:
+      - "Two op I rows share an order_id."
+    fix: Deduplicate CDC inserts on the order id and find which slot replayed the event.
+    solvable_by_rules: true
+- id: watch_join_fanout
+  description: orders joins payments without aggregating, and the unique test that would have failed was removed. The build is green and the mart has more rows than staging.
+  category: join_fanout
+  break: watch_join_fanout
+  expected:
+    failure_type: join_fanout
+    model: orders
+    column: order_id
+    flags:
+      - {failure_type: join_fanout, model: orders, column: order_id}
+    evidence:
+      - "count(orders) is greater than count(stg_orders)."
+    fix: Aggregate payments to one row per order_id and put the unique test back.
+    solvable_by_rules: true
+- id: watch_extra_column
+  description: raw_customers gains legacy_code. No model selects it and schema.yml does not mention it. The build passes.
+  category: schema_drift
+  break: watch_extra_column
+  expected:
+    failure_type: schema_drift
+    model: raw_customers
+    column: legacy_code
+    flags:
+      - {failure_type: schema_drift, model: raw_customers, column: legacy_code}
+    evidence:
+      - "legacy_code is on the seed and nowhere in the project."
+    fix: Map the new column or drop it in the extract once you know which name is current.
+    solvable_by_rules: true
+- id: watch_empty_cdc_day
+  description: The latest order day has orders and no CDC events. LSNs are renumbered, so the contiguous test passes.
+  category: cdc_gap
+  break: watch_empty_cdc_day
+  expected:
+    failure_type: cdc_gap
+    model: raw_cdc_orders
+    column: emitted_at
+    flags:
+      - {failure_type: cdc_gap, model: raw_cdc_orders, column: emitted_at}
+    evidence:
+      - "max(order_date) has zero CDC events."
+    fix: Replay the empty window from the source. Do not treat a green build as a quiet day.
+    solvable_by_rules: true
+- id: watch_clean
+  description: An ordinary synthetic day. The watcher must not flag it.
+  category: control
+  break: watch_clean
+  expected:
+    failure_type: none
+    model: null
+    column: null
+    flags: []
+    evidence:
+      - "Volume, CDC, fanout, and columns are all inside the project as generated."
+    fix: null
+    solvable_by_rules: true
+- id: watch_mild_dip
+  description: Today is 90 percent of a normal day, still inside the volume band. The watcher must not flag it.
+  category: control
+  break: watch_mild_dip
+  expected:
+    failure_type: none
+    model: null
+    column: null
+    flags: []
+    evidence:
+      - "The dip stays above half the recent median."
+    fix: null
+    solvable_by_rules: true
