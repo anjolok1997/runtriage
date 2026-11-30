@@ -189,7 +189,8 @@ because it is the kind of thing that gets skipped.
 ### D6 — Refused calls come back as text, not exceptions
 
 `Toolbox.call()` catches `GuardrailError` and returns `"REFUSED: <reason>"` as the tool
-result. The agent loop has no `try`/`except` around guardrails.
+result. A timeout or any other unexpected tool failure is returned as text the same way.
+The agent loop has no `try`/`except` around tool calls.
 
 *Why.* A refusal is information the model can use — it can narrow the query and try again
 within the same investigation. Raising instead would abort a run over a recoverable
@@ -400,7 +401,7 @@ measured is worse than one that admits the gap.
 
 ### Measured
 
-- **126 tests**, 123 passing and 3 skipped pending a dbt environment.
+- **147 tests.** The three dbt scenario tests skip when `dbt` is not on `PATH`.
 - **MCP server**: each tool is tested directly, through the SDK's in-process client, and
   end to end by starting `runtriage mcp` as a subprocess and calling a tool over stdio.
 - **Signature coverage**: each of the 21 signatures has a test with a realistic error

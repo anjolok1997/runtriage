@@ -562,11 +562,11 @@ python -m pytest
 
 ## Roadmap
 
-- [ ] Read runs from deployed Dagster/Airflow instances
+- [x] Read runs from deployed Dagster/Airflow instances (0.3.0; tests use recorded API responses)
 - [ ] PagerDuty notifier (Slack is done)
 - [ ] Automated benchmark scoring
 - [ ] Run the agent, verifier and connectors against live services and record the results
-- [ ] Recurrence detection ("seen twice before; last fix: ...")
+- [x] Recurrence detection ("seen twice before; last fix: ...") (0.3.0)
 
 ## Licence
 
