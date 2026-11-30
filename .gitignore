@@ -1,6 +1,10 @@
 __pycache__/
 *.egg-info/
 .venv/
+.env
+.env.*
+!.env.example
+!.env.*.example
 .pytest_cache/
 demo_dbt/target/
 demo_dbt/logs/
@@ -27,5 +31,5 @@ dist/
 demo_dbt/.user.yml
 run.json
 runtriage-v0.1.zip
-.venv/
 .runtriage/
+.claude/
