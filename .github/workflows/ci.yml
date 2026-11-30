@@ -7,28 +7,36 @@ on:
 jobs:
   core-and-dagster:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev,dagster,mcp,anthropic]"
       - run: python -m pytest -q
 
   dbt:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev,dbt]"
       - run: python -m pytest -q
       - run: runtriage bench --results bench_results.json
       - run: runtriage bench --scenarios demo_shop/scenarios --project demo_shop --results shop_bench.json --table shop_bench.md --check-baseline demo_shop/baseline_rules.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: bench-results
+          name: bench-results-py${{ matrix.python-version }}
           path: |
             bench_results.json
             shop_bench.json
