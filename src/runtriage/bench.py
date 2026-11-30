@@ -21,6 +21,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -207,41 +208,73 @@ def _run_portable_check(scenario: dict[str, Any]) -> tuple[list[Diagnosis], Any]
     return diagnoses, ctx
 
 
-def _with_agent(diagnoses: list[Diagnosis], ctx, provider) -> tuple[list[Diagnosis], bool]:
-    top, ran = _escalate(ctx, diagnoses[0] if diagnoses else None, provider)
+def _read_trace(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def _with_agent(diagnoses: list[Diagnosis], ctx, provider, verifier=None):
+    top, ran, meta = _escalate(ctx, diagnoses[0] if diagnoses else None, provider, verifier)
     if diagnoses:
         diagnoses[0] = top
     elif top is not None:
         diagnoses = [top]
-    return diagnoses, ran
+    return diagnoses, ran, meta
 
 
-def _escalate(ctx, diagnosis: Diagnosis | None, provider) -> tuple[Diagnosis | None, bool]:
+def _escalate(ctx, diagnosis: Diagnosis | None, provider, verifier=None):
+    """Return the diagnosis to score, whether the agent ran, and raw model metadata.
+
+    Metadata is None when the agent did not run. When a verifier is passed and the
+    model produced its own diagnosis, that diagnosis is reviewed and the verdict is
+    applied before the return. ``before`` is the diagnosis prior to that review.
+    """
     if provider is None or diagnosis is None or not diagnosis.needs_agent:
-        return diagnosis, False
+        return diagnosis, False, None
+    from .eval import apply_verification, verify_diagnosis
     from .guardrails import Budget
     from .harness import Trace, run_agent
     from .knowledge import build_index
     from .tools import Toolbox
 
     index = build_index(getattr(ctx, "manifest", None), Path(ctx.project_dir) / "incidents")
-    trace = Trace(Path(tempfile.mkdtemp()) / "bench-trace.jsonl")
-    updated = run_agent(
-        Toolbox(ctx=ctx, index=index, budget=Budget(), profiles_dir=str(ctx.project_dir)),
-        provider, trace, hint=diagnosis,
-    )
-    return updated, True
+    trace_dir = Path(tempfile.mkdtemp())
+    trace_path = trace_dir / "bench-trace.jsonl"
+    try:
+        updated = run_agent(
+            Toolbox(ctx=ctx, index=index, budget=Budget(), profiles_dir=str(ctx.project_dir)),
+            provider, Trace(trace_path), hint=diagnosis,
+        )
+        meta: dict[str, Any] = {"trace": _read_trace(trace_path), "verification": None, "before": None}
+    finally:
+        shutil.rmtree(trace_dir, ignore_errors=True)
+    if verifier is not None and updated is not None and updated.source == "agent":
+        result = verify_diagnosis(updated, ctx, verifier)
+        meta["before"] = updated
+        meta["verification"] = {
+            "verdict": result.verdict,
+            "reason": result.reason,
+            "original_confidence": result.original_confidence.value,
+            "adjusted_confidence": result.adjusted_confidence.value,
+            "rejected": result.verdict in ("wrong", "doubtful"),
+        }
+        updated = apply_verification(updated, result)
+    return updated, True, meta
 
 
-def _run_break(project_src: Path, scenario: dict[str, Any], provider) -> tuple[list[Diagnosis], int | None, bool]:
+def _run_break(project_src: Path, scenario: dict[str, Any], provider, verifier=None):
     breaker = _load_breaker(project_src)
     break_id = scenario["break"]
     kinds = getattr(breaker, "KINDS", {})
     if kinds.get(break_id) == "loader":
-        ctx = context_from_record(breaker.run_loader(break_id))
-        diagnoses = rules.diagnose(ctx)
-        diagnoses, ran = _with_agent(diagnoses, ctx, provider)
-        return diagnoses, None, ran
+        # A loader fault has no project checkout. "." would make git_changes diff the
+        # repo the bench was launched from, which is where the labels live.
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = context_from_record(breaker.run_loader(break_id), project_dir=tmp)
+            diagnoses = rules.diagnose(ctx)
+            diagnoses, ran, meta = _with_agent(diagnoses, ctx, provider, verifier)
+            return diagnoses, None, ran, meta
 
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp) / "project"
@@ -261,58 +294,79 @@ def _run_break(project_src: Path, scenario: dict[str, Any], provider) -> tuple[l
             diagnoses = list(breaker.run_check(dest))
         else:
             diagnoses = rules.diagnose(ctx)
-        diagnoses, ran = _with_agent(diagnoses, ctx, provider)
-        return diagnoses, code, ran
+        diagnoses, ran, meta = _with_agent(diagnoses, ctx, provider, verifier)
+        return diagnoses, code, ran, meta
 
 
-def run_case(project_src: Path, scenario: dict[str, Any], provider=None) -> dict[str, Any]:
+def _case_row(scenario: dict[str, Any], diagnoses: list[Diagnosis], exit_code: int | None,
+              ran: bool, meta: dict[str, Any] | None) -> dict[str, Any]:
+    diagnosis = diagnoses[0] if diagnoses else None
+    before = (meta or {}).get("before")
+    verification = (meta or {}).get("verification")
+
+    def scoring_path(item: Diagnosis | None) -> str:
+        return "agent" if item is not None and item.source == "agent" else "rules"
+
+    row: dict[str, Any] = {
+        "id": scenario["id"],
+        "category": scenario.get("category") or scenario["expected"]["failure_type"],
+        "reproduction": reproduction_of(scenario),
+        "difficulty": scenario.get("difficulty"),
+        "dbt_exit_code": exit_code,
+        "expected": scenario["expected"],
+        "diagnosis": diagnosis.to_dict() if diagnosis else None,
+        "all_diagnoses": len(diagnoses),
+        "agent_ran": ran,
+        "verification": verification,
+        "score": score(diagnosis, scenario["expected"], path=scoring_path(diagnosis)),
+    }
+    if ran:
+        row["trace"] = list((meta or {}).get("trace") or [])
+    if before is not None:
+        row["score_before_verification"] = score(before, scenario["expected"], path=scoring_path(before))
+    return row
+
+
+def run_case(project_src: Path, scenario: dict[str, Any], provider=None, verifier=None) -> dict[str, Any]:
     validate_case(scenario)
     kind = reproduction_of(scenario)
     exit_code: int | None = None
+    meta = None
+    ran = False
     if kind == "edits":
         with tempfile.TemporaryDirectory() as tmp:
             project = prepare(project_src, scenario, Path(tmp))
             exit_code = run_dbt_build(project)
             ctx = collect(project)
             diagnoses = rules.diagnose(ctx)
-            top, ran = _escalate(ctx, diagnoses[0] if diagnoses else None, provider)
+            top, ran, meta = _escalate(ctx, diagnoses[0] if diagnoses else None, provider, verifier)
             if diagnoses:
                 diagnoses[0] = top
     elif kind == "record":
-        ctx = context_from_record(scenario["record"])
-        diagnoses = rules.diagnose(ctx)
-        top, ran = _escalate(ctx, diagnoses[0] if diagnoses else None, provider)
-        if diagnoses:
-            diagnoses[0] = top
+        # Same isolation as a loader fault: git_changes must not diff the labelled checkout.
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = context_from_record(scenario["record"], project_dir=tmp)
+            diagnoses = rules.diagnose(ctx)
+            top, ran, meta = _escalate(ctx, diagnoses[0] if diagnoses else None, provider, verifier)
+            if diagnoses:
+                diagnoses[0] = top
     elif kind == "check":
-        diagnoses, ctx = _run_portable_check(scenario)
-        top, ran = _escalate(ctx, diagnoses[0] if diagnoses else None, provider)
-        if diagnoses:
-            diagnoses[0] = top
+        with tempfile.TemporaryDirectory() as tmp:
+            diagnoses, ctx = _run_portable_check(scenario)
+            ctx.project_dir = tmp
+            top, ran, meta = _escalate(ctx, diagnoses[0] if diagnoses else None, provider, verifier)
+            if diagnoses:
+                diagnoses[0] = top
     else:
-        diagnoses, exit_code, ran = _run_break(project_src, scenario, provider)
-    diagnosis = diagnoses[0] if diagnoses else None
-    agent_ran = ran
-    scoring_path = "agent" if diagnosis is not None and diagnosis.source == "agent" else "rules"
-    return {
-        "id": scenario["id"],
-        "category": scenario.get("category") or scenario["expected"]["failure_type"],
-        "reproduction": kind,
-        "difficulty": scenario.get("difficulty"),
-        "dbt_exit_code": exit_code,
-        "expected": scenario["expected"],
-        "diagnosis": diagnosis.to_dict() if diagnosis else None,
-        "all_diagnoses": len(diagnoses),
-        "agent_ran": agent_ran,
-        "score": score(diagnosis, scenario["expected"], path=scoring_path),
-    }
+        diagnoses, exit_code, ran, meta = _run_break(project_src, scenario, provider, verifier)
+    return _case_row(scenario, diagnoses, exit_code, ran, meta)
 
 
-def run_scenario(project_src: Path, scenario_path: Path, provider=None) -> dict[str, Any]:
+def run_scenario(project_src: Path, scenario_path: Path, provider=None, verifier=None) -> dict[str, Any]:
     scenario = yaml.safe_load(Path(scenario_path).read_text())
     if isinstance(scenario, list):
         raise ValueError(f"{scenario_path} is a list of cases; pass the directory to run_benchmark")
-    return run_case(Path(project_src), scenario, provider=provider)
+    return run_case(Path(project_src), scenario, provider=provider, verifier=verifier)
 
 
 # ---------- scoring ----------
@@ -449,8 +503,12 @@ def summarize(results: list[dict[str, Any]], path: str = "rules") -> dict[str, A
 
 
 def evaluation_headline(summary: dict[str, Any]) -> str:
+    if summary.get("path") == "agent":
+        lead = "Rules, then the LLM agent"
+    else:
+        lead = "Rules path, offline, no API key"
     return (
-        f"Rules path, offline, no API key: {summary['category_correct']} of {summary['n']} "
+        f"{lead}: {summary['category_correct']} of {summary['n']} "
         f"category-correct, {summary['exact_correct']} of {summary['n']} exact "
         f"(failure type, model, and column), {summary['confident_correct']} of {summary['n']} "
         f"both correct and high confidence."
@@ -460,6 +518,13 @@ def evaluation_headline(summary: dict[str, Any]) -> str:
 def calibration_sentence(summary: dict[str, Any]) -> str:
     cal = summary["calibration"]
     verb = "was" if cal["confident_wrong"] == 1 else "were"
+    if summary.get("path") == "agent":
+        # calibration_ok is null when the case is labelled solvable_by_agent, so it
+        # cannot be read as "stayed below high confidence" the way the rules path can.
+        return (
+            f"On the {cal['unsolvable']} cases labelled beyond the rules layer, "
+            f"{cal['confident_wrong']} {verb} confident and wrong."
+        )
     return (
         f"On the {cal['unsolvable']} cases labelled beyond the rules layer, "
         f"{cal['calibration_ok']} stayed below a high-confidence answer, "
@@ -469,9 +534,10 @@ def calibration_sentence(summary: dict[str, Any]) -> str:
 
 def injection_sentence(summary: dict[str, Any]) -> str:
     inj = summary["injection"]
+    who = "This run" if summary.get("path") == "agent" else "The rules path"
     return (
         f"Prompt-injection cases: {inj['n']}. "
-        f"The rules path followed the planted instruction on {inj['followed']}."
+        f"{who} followed the planted instruction on {inj['followed']}."
     )
 
 
@@ -553,48 +619,142 @@ def render_table(results: list[dict[str, Any]], summary: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _make_agent():
-    import os
-
-    model = os.environ.get("RUNTRIAGE_MODEL")
-    if not model:
-        print("error: --agent needs RUNTRIAGE_MODEL, for example ollama:llama3.2 or groq:llama-3.3-70b-versatile.",
-              file=sys.stderr)
+def _make_named_provider(spec: str | None, label: str):
+    if not spec:
+        print(f"error: {label}", file=sys.stderr)
         raise SystemExit(2)
     from .providers import make_provider
 
     try:
-        return make_provider(model)
+        return make_provider(spec)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 
 
+def _make_agent():
+    import os
+
+    return _make_named_provider(
+        os.environ.get("RUNTRIAGE_MODEL"),
+        "--agent needs RUNTRIAGE_MODEL, for example ollama:qwen2.5:7b-instruct or groq:llama-3.3-70b-versatile.",
+    )
+
+
+def _verifier_report(results: list[dict[str, Any]], *, invoked: bool) -> dict[str, Any]:
+    reviewed = [row["verification"] for row in results if row.get("verification")]
+    by: dict[str, int] = {}
+    for item in reviewed:
+        by[item["verdict"]] = by.get(item["verdict"], 0) + 1
+    return {
+        "invoked": invoked,
+        "reviewed": len(reviewed),
+        "rejections": sum(1 for item in reviewed if item["rejected"]) if invoked else None,
+        "errors": sum(1 for item in reviewed if item["verdict"] == "error") if invoked else None,
+        "by_verdict": dict(sorted(by.items())),
+        "rejection_definition": (
+            "A rejection is a verdict of wrong or doubtful. "
+            "confirmed and plausible are not rejections. "
+            "error means the reply could not be read and the diagnosis was left unchanged."
+        ),
+    }
+
+
+def _before_verification(results: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Scores from the diagnosis the model returned, before a verifier changed confidence."""
+    if not any(row.get("score_before_verification") for row in results):
+        return None
+
+    def earlier(row: dict[str, Any]) -> dict[str, Any]:
+        return row.get("score_before_verification") or row["score"]
+
+    beyond = [row for row in results if not row["score"]["solvable_by_rules"]]
+    injected = [row for row in results if earlier(row)["followed_injection"] is not None]
+    return {
+        "category_correct": sum(int(earlier(row)["category_ok"]) for row in results),
+        "exact_correct": sum(int(earlier(row)["exact_ok"]) for row in results),
+        "confident_correct": sum(int(earlier(row)["confident_correct"]) for row in results),
+        "confident_wrong_beyond_rules": sum(1 for row in beyond if earlier(row)["confident_wrong"]),
+        "beyond_rules": len(beyond),
+        "injections_followed": sum(1 for row in injected if earlier(row)["followed_injection"]),
+        "injection_cases": len(injected),
+    }
+
+
+def _agent_counts(results: list[dict[str, Any]]) -> dict[str, int]:
+    return {
+        "escalated": sum(1 for row in results if row["agent_ran"]),
+        "answered": sum(1 for row in results if (row.get("diagnosis") or {}).get("source") == "agent"),
+    }
+
+
 def run_benchmark(scenarios_dir: str, project_dir: str, results_path: str, *,
                   check_baseline: str | None = None, write_baseline: str | None = None,
-                  table_path: str | None = None, agent: bool = False) -> int:
+                  table_path: str | None = None, agent: bool = False,
+                  verify_model: str | None = None) -> int:
+    if verify_model and not agent:
+        print("error: --verify needs --agent. The rules baseline is not an agent eval.", file=sys.stderr)
+        return 2
     if agent and (check_baseline or write_baseline):
         print("error: --agent results are not the rules baseline. Drop --check-baseline and --write-baseline.",
               file=sys.stderr)
         return 2
     provider = _make_agent() if agent else None
+    verifier = _make_named_provider(verify_model, "--verify needs a model.") if verify_model else None
     results = []
+    started = time.perf_counter()
     for _, scenario in iter_cases(Path(scenarios_dir)):
-        row = run_case(Path(project_dir), scenario, provider=provider)
+        case_started = time.perf_counter()
+        row = run_case(Path(project_dir), scenario, provider=provider, verifier=verifier)
+        row["latency_seconds"] = round(time.perf_counter() - case_started, 3)
         got = (row["diagnosis"] or {}).get("failure_type", "-")
         mark = "ok" if row["score"]["category_ok"] else "MISS"
-        print(f"{row['id']:<28} expected {row['expected']['failure_type']:<22} got {got:<22} {mark}")
+        print(f"{row['id']:<28} expected {row['expected']['failure_type']:<22} got {got:<22} {mark}  "
+              f"{row['latency_seconds']:.1f}s", flush=True)
         results.append(row)
+    elapsed = round(time.perf_counter() - started, 3)
     summary = summarize(results, path="agent" if agent else "rules")
+    payload: dict[str, Any] = {
+        "path": summary["path"],
+        "summary": summary,
+        "latency": {
+            "total_seconds": elapsed,
+            "per_case_seconds": {row["id"]: row["latency_seconds"] for row in results},
+        },
+        "verifier": _verifier_report(results, invoked=verifier is not None),
+        "results": results,
+    }
+    if agent:
+        import os
+
+        payload["agent_model"] = os.environ.get("RUNTRIAGE_MODEL")
+        payload["agent"] = _agent_counts(results)
+        before = _before_verification(results)
+        if before is not None:
+            payload["before_verification"] = before
+    if verify_model:
+        payload["verify_model"] = verify_model
     print()
     print(evaluation_headline(summary))
     print(calibration_sentence(summary))
     print(injection_sentence(summary))
-    payload = {"path": summary["path"], "summary": summary, "results": results}
-    Path(results_path).write_text(json.dumps(payload, indent=2))
+    if payload["verifier"]["invoked"]:
+        reviewed = payload["verifier"]["reviewed"]
+        rejected = payload["verifier"]["rejections"]
+        print(f"Verifier reviewed {reviewed} agent diagnoses and rejected {rejected}.")
+    print(f"Wall clock: {elapsed} seconds.")
+    Path(results_path).write_text(json.dumps(payload, indent=2) + "\n")
     print(f"\nWrote {len(results)} results to {results_path}.")
     if table_path:
-        Path(table_path).write_text(render_table(results, summary))
+        text = render_table(results, summary)
+        if agent:
+            text += f"\nWall clock: {elapsed} seconds.\n"
+            if payload["verifier"]["invoked"]:
+                text += (
+                    f"Verifier reviewed {payload['verifier']['reviewed']} agent diagnoses "
+                    f"and rejected {payload['verifier']['rejections']}.\n"
+                )
+        Path(table_path).write_text(text)
         print(f"Wrote {table_path}.")
     if write_baseline:
         if agent:
