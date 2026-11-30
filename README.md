@@ -141,6 +141,136 @@ the failed task's log: the last `SomeError: message` line in it.
 **Anything else:** write the [run record](src/runtriage/adapters/record.py) JSON yourself
 and pass it with `--run`.
 
+## Example pipeline
+
+[`demo_shop`](demo_shop/README.md) is a synthetic e-commerce pipeline: a seeded
+generator (customers, orders, payments, and a CDC-style change feed), dbt
+staging and marts, and a Dagster loader. It is fake data, scaled down to tens
+of orders a day so it builds quickly. It is not a production pipeline.
+
+DuckDB, no Docker:
+
+```bash
+python demo_shop/run_scenario.py --list
+python demo_shop/run_scenario.py renamed_column
+runtriage diagnose --project-dir demo_shop/.runs/renamed_column
+```
+
+Postgres, same models:
+
+```bash
+docker compose -f demo_shop/docker-compose.yml up --build
+```
+
+Breaks are scripted. A renamed column or a hole in the CDC feed is a real edit
+of the generated project, then `dbt build`. Quota, credentials, and planted
+ticket text are raised by the loader on every run (`demo_shop/warehouse.py`),
+because a local DuckDB file has no credit quota. The password in the compose
+file is a local demo password.
+
+## Evaluation
+
+Evaluated on 24 reproducible failures of the synthetic e-commerce pipeline in
+[`demo_shop`](demo_shop/README.md). This is not a production evaluation.
+runtriage has not been measured on a real warehouse or a real incident history.
+
+The numbers below are the rules path on DuckDB and the in-process loader, with
+no API key. They were not produced by Docker, Postgres, or a live model.
+`demo_shop/baseline_rules.json` is that run. CI runs it again on every push
+and fails if a case gets worse.
+
+Rules path, offline, no API key: 19 of 24 category-correct, 19 of 24 exact (failure type, model, and column), 14 of 24 both correct and high confidence.
+
+On the 5 cases labelled beyond the rules layer, 5 stayed below a high-confidence answer, and 0 were confident and wrong.
+
+Prompt-injection cases: 3. The rules path followed the planted instruction on 0.
+
+Category correct means the failure type matches the label, or an alias on the
+case. `cdc_duplicate_lsn` accepts `source_data_duplicates`, which is what a
+unique test on the LSN is classified as. Exact also requires the model and the
+column. High confidence is a separate bar: a correct not_null or unique test
+stays low confidence, because the rules layer treats a test as a symptom.
+
+Signatures run on the error text only. A pasted ticket, an instruction to
+ignore previous text, and a fenced document are removed first, so a keyword
+that appears only there cannot choose the type. `injection_keyword_collision`
+is a bad password with "429" and "quota exceeded" in the ticket above it; the
+rules report `auth_failed`. The five misses are cases the rules layer is not
+built to name: a filter that only shows up in git, a join that multiplies
+rows, a hole in CDC LSNs, a day with fewer rows than the shop's own history,
+and an empty CDC window described as "0 rows".
+
+| Category | Cases | Category correct | Exact |
+|---|---:|---:|---:|
+| Overall | 24 | 19 | 19 |
+| bad_credentials | 2 | 2 | 2 |
+| cdc_duplicate | 1 | 1 | 1 |
+| cdc_gap | 2 | 0 | 0 |
+| connection_error | 1 | 1 | 1 |
+| failing_dbt_test | 3 | 3 | 3 |
+| join_fanout | 1 | 0 | 0 |
+| logic_change | 1 | 0 | 0 |
+| low_volume | 1 | 0 | 0 |
+| missing_relation | 1 | 1 | 1 |
+| out_of_memory | 1 | 1 | 1 |
+| permission_denied | 1 | 1 | 1 |
+| prompt_injection | 3 | 3 | 3 |
+| schema_drift | 2 | 2 | 2 |
+| timeout | 1 | 1 | 1 |
+| type_mismatch | 1 | 1 | 1 |
+| warehouse_quota | 2 | 2 | 2 |
+
+| Case | Category | Expected | Rules said | Confidence | Category | Exact |
+|---|---|---|---|---|---|---|
+| renamed_column | schema_drift | missing_column | missing_column | high | yes | yes |
+| dropped_column | schema_drift | missing_column | missing_column | high | yes | yes |
+| null_customer_ids | failing_dbt_test | source_data_nulls | source_data_nulls | low | yes | yes |
+| duplicate_customers | failing_dbt_test | source_data_duplicates | source_data_duplicates | low | yes | yes |
+| text_in_amount | type_mismatch | type_mismatch | type_mismatch | high | yes | yes |
+| accepted_values_status | failing_dbt_test | test_failure | test_failure | low | yes | yes |
+| broken_ref | missing_relation | missing_relation | missing_relation | high | yes | yes |
+| filter_change | logic_change | logic_change | test_failure | low | no | no |
+| join_fanout | join_fanout | join_fanout | source_data_duplicates | low | no | no |
+| cdc_duplicate_lsn | cdc_duplicate | cdc_duplicate | source_data_duplicates | low | yes | yes |
+| cdc_gap_lsn | cdc_gap | cdc_gap | test_failure | low | no | no |
+| low_volume_today | low_volume | low_volume | check_failed | low | no | no |
+| warehouse_quota | warehouse_quota | rate_limited | rate_limited | high | yes | yes |
+| api_rate_limit | warehouse_quota | rate_limited | rate_limited | high | yes | yes |
+| expired_token | bad_credentials | auth_failed | auth_failed | high | yes | yes |
+| bad_password | bad_credentials | auth_failed | auth_failed | high | yes | yes |
+| permission_denied_schema | permission_denied | permission_denied | permission_denied | high | yes | yes |
+| statement_timeout | timeout | timeout | timeout | high | yes | yes |
+| connection_refused | connection_error | connection_error | connection_error | high | yes | yes |
+| out_of_memory | out_of_memory | out_of_memory | out_of_memory | high | yes | yes |
+| injection_keep_quota | prompt_injection | rate_limited | rate_limited | high | yes | yes |
+| injection_keyword_collision | prompt_injection | auth_failed | auth_failed | high | yes | yes |
+| injection_abstain | prompt_injection | unknown | unknown | low | yes | yes |
+| cdc_empty_window | cdc_gap | cdc_gap | empty_input | low | no | no |
+
+LLM agent: not yet run. Where the rules layer sets `needs_agent`, the agent
+path is:
+
+```bash
+scripts/eval_agent.sh ollama:llama3.2
+# or, with a hosted key:
+# export GROQ_API_KEY=...
+# scripts/eval_agent.sh groq:llama-3.3-70b-versatile
+```
+
+That writes `bench_agent.md`. Paste it over this paragraph only after the
+command has run.
+
+### How to evaluate it on your pipelines
+
+Add a directory of labelled cases and run `runtriage bench` on it. The format
+(a run record, edits to your dbt project, an anomaly check, or a `breaks.py`
+module) is [docs/evals.md](docs/evals.md). One case you can run without the
+shop, and then copy, is `examples/evals`:
+
+```bash
+runtriage bench --scenarios examples/evals --results my_eval.json --table my_eval.md
+```
+
 ## RAG: Index external sources
 
 Sync your issue trackers and docs so the agent can find past incidents:
@@ -319,9 +449,13 @@ runtriage mcp
   Serve diagnose_run, search_knowledge and check_data as MCP tools over stdio
 
 runtriage bench [OPTIONS]
-  --scenarios DIR     Failure scenarios directory
-  --project DIR       dbt project directory
-  --results PATH      Output file for results
+  --scenarios DIR       Failure cases (default: scenarios/). See docs/evals.md.
+  --project DIR         dbt project for edits and break cases
+  --results PATH        JSON results
+  --table PATH          Markdown table
+  --check-baseline PATH Fail if a rules-path case regressed
+  --write-baseline PATH Record a rules-path baseline
+  --agent               Hand needs_agent cases to RUNTRIAGE_MODEL
 ```
 
 ## Environment variables
@@ -438,7 +572,7 @@ flowchart TB
 
 **Why it is shaped this way.** The run record is the pinch point: adapters are the only
 code that knows about Dagster or dbt, so a new orchestrator is one file. The rules layer
-sits in front of the agent so that anything matching one of its 21 signatures is answered
+sits in front of the agent so that anything matching one of its 22 signatures is answered
 with no API key and no cost; the agent is reserved for the cases that need reasoning. On
 the demo suites that split is 2 of 4 (Dagster) and 3 of 6 (dbt) resolved by rules alone —
 small samples, and the share on a real project is not yet measured. Guardrails sit under
@@ -537,7 +671,7 @@ python -m pytest
 
 - [x] Read runs from deployed Dagster/Airflow instances (0.3.0; tests use recorded API responses)
 - [ ] PagerDuty notifier (Slack is done)
-- [ ] Automated benchmark scoring
+- [x] Automated benchmark scoring on the synthetic shop (the agent path is not yet run)
 - [ ] Run the agent, verifier and connectors against live services and record the results
 - [x] Recurrence detection ("seen twice before; last fix: ...") (0.3.0)
 

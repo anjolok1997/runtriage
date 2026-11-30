@@ -1,0 +1,16 @@
+shop:
+  target: duckdb
+  outputs:
+    duckdb:
+      type: duckdb
+      path: shop.duckdb
+      threads: 4
+    postgres:
+      type: postgres
+      host: "{{ env_var('SHOP_PGHOST', 'localhost') }}"
+      port: "{{ env_var('SHOP_PGPORT', '5432') | int }}"
+      user: "{{ env_var('SHOP_PGUSER', 'shop') }}"
+      password: "{{ env_var('SHOP_PGPASSWORD', 'shop') }}"
+      dbname: "{{ env_var('SHOP_PGDATABASE', 'shop') }}"
+      schema: shop
+      threads: 4
