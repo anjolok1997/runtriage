@@ -1,7 +1,7 @@
 """Agent harness: the loop that lets a model investigate with tools.
 
-Everything around the loop is ready (tools, guardrails, budget, trace, schema).
-The loop itself is yours to write: see `run_agent` below.
+`run_agent` calls the model, runs the tool calls it asks for, and parses a final
+diagnosis. Guardrails, the budget, the trace and the answer schema wrap that loop.
 """
 from __future__ import annotations
 
