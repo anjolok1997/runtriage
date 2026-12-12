@@ -7,12 +7,12 @@ import subprocess
 import httpx
 import pytest
 
-from runtriage import anomalies, cli, knowledge, recurrence, retry
+from runtriage import anomalies, cli, knowledge, retry
 from runtriage.adapters.airflow_api import record_from_airflow
 from runtriage.adapters.dagster_api import record_from_dagster
 from runtriage.adapters.record import context_from_record, load_record
 from runtriage.guardrails import Budget
-from runtriage.knowledge import BM25Index, Chunk
+from runtriage.knowledge import BM25Index
 from runtriage.models import Confidence, Diagnosis, FailureType, RunContext
 from runtriage.providers.openai_compat import make_provider
 from runtriage.state import atomic_write_text, read_json

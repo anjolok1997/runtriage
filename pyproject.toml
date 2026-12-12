@@ -54,5 +54,8 @@ packages = ["src/runtriage"]
 [tool.hatch.build.targets.sdist]
 exclude = ["demo_shop/live_agent.json", "docs/eval_baseline_rules.json", "runtriage-v0.1.zip", "run.json"]
 
+[tool.ruff.lint]
+select = ["E9", "F"]  # syntax errors and pyflakes: unused imports, undefined names
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

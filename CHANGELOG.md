@@ -33,7 +33,8 @@
 - `RUNTRIAGE_MAX_TOTAL_COST` (default $1.00): a spend limit across all root causes of one
   command, on top of the per-diagnosis cap. One failing investigation no longer stops the
   others.
-- CI: Python 3.10 and 3.12, a minimal-install leg, coverage, job timeouts.
+- CI: Python 3.10 and 3.12, a minimal-install leg, coverage, job timeouts, a `ruff` lint job
+  (syntax errors and pyflakes).
 - A `Dockerfile` (core install, non-root, `docker build -t runtriage .`; extras with
   `--build-arg EXTRAS=mcp,sql`). No image is published.
 - Package metadata for PyPI: project URLs, keywords, classifiers; the sdist leaves out the
