@@ -327,3 +327,50 @@ cases:
           confidence: high
           downstream: auto
           fix_any: [seed, built, ingestion, exist]
+
+  # ---- added with the rules fixes for weaknesses 1 to 3 (see docs/EVAL.md) ----
+  - id: db_syntax_error_postgres
+    source: dbt
+    difficulty: easy
+    tags: [rules_gap, cascade]
+    realism: modelled
+    description: A misspelled keyword in a staging model, reported by Postgres.
+    dbt:
+      failed:
+        stg_orders:
+          status: error
+          message: |-
+            Database Error in model stg_orders (models/staging/stg_orders.sql)
+              syntax error at or near "selec"
+              LINE 3:     selec id as order_id,
+                          ^
+    expected:
+      roots:
+        - origin: stg_orders
+          failure_type: compilation_error
+          confidence: [medium, high]
+          downstream: auto
+
+  - id: db_missing_column_named_timeout
+    source: dbt
+    difficulty: medium
+    tags: [misleading_token, warehouse]
+    realism: modelled
+    description: A renamed source column happens to contain the word timeout. It is a missing column, not a timeout.
+    dbt:
+      failed:
+        stg_orders:
+          status: error
+          message: |-
+            Runtime Error in model stg_orders (models/staging/stg_orders.sql)
+              Binder Error: Referenced column "request_timeout_ms" not found in FROM clause!
+              Candidate bindings: "timeout_ms", "status", "order_date", "id"
+    expected:
+      roots:
+        - origin: stg_orders
+          failure_type: missing_column
+          column: request_timeout_ms
+          confidence: high
+          must_not_be: [timeout]
+          downstream: auto
+          fix_any: [renamed, dropped, upstream, map]

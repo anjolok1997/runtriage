@@ -377,3 +377,101 @@ cases:
           confidence: medium
           downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
           fix_any: [raw response, upstream, html, inspect]
+
+  # ---- added with the rules fixes for weaknesses 1 to 3 (see docs/EVAL.md) ----
+  - id: dg_attributeerror_unauthorized
+    source: dagster
+    difficulty: hard
+    tags: [misleading_token, taxonomy_gap]
+    realism: modelled
+    description: >
+      A client library renamed a setting. The message contains the word "unauthorized", but it is
+      an AttributeError in code and nothing was rejected by a server.
+    dag: orders
+    failed:
+      extract_customers: {etype: AttributeError, err: "'ClientSettings' object has no attribute 'unauthorized_handler'"}
+    expected:
+      roots:
+        - origin: extract_customers
+          failure_type: code_error
+          confidence: [medium, high]
+          must_not_be: [auth_failed]
+          downstream: [orders_enriched, orders_mart, customer_segments, revenue_dashboard_refresh]
+          fix_any: [version, upgrade, attribute, library, code]
+
+  - id: dg_keyerror_token_expired
+    source: dagster
+    difficulty: hard
+    tags: [misleading_token, symptom_downstream]
+    realism: modelled
+    description: >
+      The vendor payload dropped a field called token_expired. The words match an expired token
+      message, but the pipeline was never refused anything.
+    dag: orders
+    failed:
+      extract_fx_rates: {etype: KeyError, err: "'token_expired'"}
+    expected:
+      roots:
+        - origin: extract_fx_rates
+          failure_type: bad_payload
+          column: token_expired
+          confidence: medium
+          must_not_be: [auth_failed]
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
+          fix_any: [upstream, field, renamed, dropped]
+
+  - id: dg_row_number_429
+    source: dagster
+    difficulty: medium
+    tags: [misleading_token, honest_unknown]
+    realism: modelled
+    description: >
+      A parser reports that row 429 has the wrong number of columns. The number is a row number,
+      not an HTTP status. The honest answer is that the rules do not know.
+    dag: orders
+    failed:
+      extract_customers: {etype: ValueError, err: "expected 12 columns but row 429 has 11"}
+    expected:
+      roots:
+        - origin: extract_customers
+          failure_type: unknown
+          confidence: low
+          must_not_be: [rate_limited]
+          downstream: [orders_enriched, orders_mart, customer_segments, revenue_dashboard_refresh]
+
+  - id: dg_disk_full_lowercase
+    source: dagster
+    difficulty: easy
+    tags: [resources, rules_gap]
+    realism: modelled
+    description: A container runtime reports a full disk in lower case, with no errno.
+    dag: orders
+    failed:
+      extract_orders: {etype: RuntimeError, err: "write /var/lib/dagster/storage/extract_orders.pkl: no space left on device"}
+    expected:
+      roots:
+        - origin: extract_orders
+          failure_type: disk_full
+          confidence: high
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
+          fix_any: [disk, space, storage]
+
+  - id: dg_dependent_failure_stays_folded
+    source: dagster
+    difficulty: medium
+    tags: [cascade, grouping_risk]
+    realism: modelled
+    description: >
+      extract_orders cannot reach the database. orders_enriched also shows as failed, with a symptom
+      error (its input is missing). That is a consequence, so it must stay inside the first report.
+    dag: orders
+    failed:
+      extract_orders: {etype: OperationalError, err: "connection refused: could not connect to server at db.shop.example:5432"}
+      orders_enriched: {etype: KeyError, err: "'order_id'"}
+    expected:
+      roots:
+        - origin: extract_orders
+          failure_type: connection_error
+          confidence: high
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
+          fix_any: [status, network, dns, reach, database]

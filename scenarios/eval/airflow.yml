@@ -257,3 +257,72 @@ cases:
           must_not_be: [auth_failed]
           downstream: [cleanup_tmp, notify]
           fix_any: [duplicate, dedup, rerun, idempotent, upsert, replay]
+
+  # ---- added with the rules fixes for weaknesses 1 to 3 (see docs/EVAL.md) ----
+  - id: af_boto_403_forbidden
+    source: airflow
+    difficulty: medium
+    tags: [api, rules_gap, ambiguous]
+    realism: modelled
+    description: An S3 call answers 403 Forbidden. The role is known but lacks access to the bucket.
+    dag: orders_etl
+    failed:
+      extract_orders:
+        etype: ClientError
+        err: "An error occurred (403) when calling the HeadObject operation: Forbidden"
+    expected:
+      roots:
+        - origin: extract_orders
+          failure_type: permission_denied
+          accept_types: [auth_failed]
+          confidence: medium
+          downstream: [transform_orders, load_warehouse, cleanup_tmp, notify]
+          fix_any: [grant, role, permission, access]
+
+  - id: af_sigterm_not_oom
+    source: airflow
+    difficulty: hard
+    tags: [resources, honest_unknown, misleading_token]
+    realism: modelled
+    description: >
+      The task received SIGTERM (a manual stop, a scheduler timeout or a node drain). That is not
+      the out-of-memory killer, which sends SIGKILL. The honest answer is unknown.
+    dag: orders_etl
+    failed:
+      transform_orders: {err: "Task received SIGTERM signal"}
+    expected:
+      roots:
+        - origin: transform_orders
+          failure_type: unknown
+          confidence: low
+          must_not_be: [out_of_memory]
+          downstream: [load_warehouse, cleanup_tmp, notify]
+
+  - id: af_all_done_notify_rate_limited
+    source: airflow
+    difficulty: hard
+    tags: [multi_failure, grouping_risk]
+    realism: modelled
+    description: >
+      load_warehouse cannot connect. notify has trigger_rule=all_done, so it runs anyway and fails
+      by itself because Slack answers HTTP 429. Two unrelated causes, so two reports.
+    dag: orders_etl
+    failed:
+      load_warehouse:
+        etype: OperationalError
+        err: "connection refused: could not connect to server at warehouse.shop.example:5432"
+      notify:
+        etype: SlackApiError
+        err: "The request to the Slack API failed. HTTP status code: 429 (ratelimited)"
+    expected:
+      roots:
+        - origin: load_warehouse
+          failure_type: connection_error
+          confidence: high
+          downstream: [cleanup_tmp]
+          fix_any: [status, network, dns, reach, database]
+        - origin: notify
+          failure_type: rate_limited
+          confidence: high
+          downstream: []
+          fix_any: [backoff, retry, limit, quota]
