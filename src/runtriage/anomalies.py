@@ -122,10 +122,27 @@ def sql_query(url: str) -> QueryFn:
         check_read_only_sql(sql)
         try:
             with engine.connect() as con:
+                for statement in session_guards(con.dialect.name):
+                    con.execute(sqlalchemy.text(statement))
                 return [dict(row._mapping) for row in con.execute(sqlalchemy.text(sql))]
         except sqlalchemy.exc.SQLAlchemyError as e:
             raise CheckError(str(e).splitlines()[0]) from e
     return query
+
+
+SQL_TIMEOUT_MS = 30_000
+
+
+def session_guards(dialect: str, timeout_ms: int = SQL_TIMEOUT_MS) -> list[str]:
+    """Statements that make the database itself refuse writes and cap query time.
+
+    Run first in each transaction, before the query. The SQL parser is a second line of defence;
+    these are enforced by the server. PostgreSQL only: other databases get the parser and
+    whatever read-only account the URL logs in with. The transaction is rolled back on exit, so
+    both settings end with it."""
+    if dialect == "postgresql":
+        return [f"SET LOCAL statement_timeout = {int(timeout_ms)}", "SET TRANSACTION READ ONLY"]
+    return []
 
 
 def _first_row(query: QueryFn, sql: str) -> list[Any]:
