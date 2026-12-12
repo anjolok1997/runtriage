@@ -14,7 +14,9 @@
 - **Damaged state files** (recurrence, anomaly history, index) are moved aside and treated
   as empty, and are written atomically so an interrupted run cannot corrupt them.
 - **First-run messages.** `runtriage diagnose` in a folder with no dbt run now says
-  "No dbt run found" and exits 2, instead of "No failures found" and exit 0. `runtriage mcp`
+  "No dbt run found" and exits 3 (not a crash, not a finding), instead of "No failures found"
+  and exit 0. The GitHub Action turns exit 3 into a warning and stays green; set the new
+  input `fail-on-no-run: "true"` to fail the step instead. `runtriage mcp`
   without the extra names the fix (`pip install "runtriage[mcp]"`) instead of a traceback.
 - **Malformed run records** (bad JSON, a step without an `id`, `null` fields) give a clear
   message and exit 2 instead of a traceback.

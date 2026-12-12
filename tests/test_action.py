@@ -15,7 +15,7 @@ def _diagnose_script(project_dir: str) -> str:
     return script.replace("${{ inputs.project-dir }}", project_dir)
 
 
-def _run(tmp_path: Path, exit_code: int, write_report: bool):
+def _run(tmp_path: Path, exit_code: int, write_report: bool, fail_on_no_run: str = "false"):
     project = tmp_path / "project"
     project.mkdir()
     work = tmp_path / "work"
@@ -41,6 +41,7 @@ def _run(tmp_path: Path, exit_code: int, write_report: bool):
     env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
     env["GITHUB_STEP_SUMMARY"] = str(summary)
     env["PROJECT_DIR"] = str(project)  # the action passes inputs through the environment
+    env["FAIL_ON_NO_RUN"] = fail_on_no_run
     result = subprocess.run(
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _diagnose_script(str(project))],
         cwd=work, env=env, capture_output=True, text=True,
@@ -69,3 +70,19 @@ def test_action_treats_only_diagnosis_exit_codes_as_success(tmp_path, exit_code,
     else:
         assert "did not write runtriage.md" in output
         assert not summary.exists()
+
+
+def test_action_warns_but_passes_when_there_is_no_run_yet(tmp_path):
+    """Exit 3 = no dbt run found: a misplaced step must not turn a green build red by default."""
+    result, summary = _run(tmp_path, 3, False)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0
+    assert "::warning" in output and "no dbt run" in output.lower()
+    assert "::error::" not in output
+    assert not summary.exists()
+
+
+def test_action_can_be_told_to_fail_when_there_is_no_run(tmp_path):
+    result, _ = _run(tmp_path, 3, False, fail_on_no_run="true")
+    assert result.returncode == 3
+    assert "::error::" in result.stdout + result.stderr

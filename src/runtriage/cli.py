@@ -155,6 +155,9 @@ def _fetch_live(args: argparse.Namespace) -> dict | None:
     return None
 
 
+EXIT_NO_RUN = 3  # nothing to diagnose yet: not a crash, not a finding (the Action treats it as a warning)
+
+
 def cmd_diagnose(args: argparse.Namespace) -> int:
     if args.airflow and not args.dag_id:
         print("--airflow needs --dag-id (the DAG whose run to diagnose).", file=sys.stderr)
@@ -189,7 +192,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
             print(f"No dbt run found: {results_file} does not exist. Run `dbt build` first, point "
                   "--project-dir at your dbt project, or read a run with --run, --dagster or --airflow.",
                   file=sys.stderr)
-            return 2
+            return EXIT_NO_RUN
     if ctx.run_results_stale and not ctx.parse_error:
         print("warning: run_results.json is older than the latest log; results may be from a previous run.",
               file=sys.stderr)

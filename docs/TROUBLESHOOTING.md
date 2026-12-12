@@ -4,8 +4,9 @@ Start with `runtriage --version` and, for a traceback instead of a one-line mess
 `RUNTRIAGE_DEBUG=1 runtriage ...`.
 
 **Exit codes (all commands):** `0` nothing found, `1` failures or anomalies found and reported,
-`2` runtriage could not do its job (bad input, unreachable service, unexpected error). In CI,
-treat `1` as "the run failed", and `2` as "runtriage itself needs attention".
+`2` runtriage could not do its job (bad input, unreachable service, unexpected error), `3`
+`diagnose` found no dbt run to read. In CI, treat `1` as "the run failed", `2` as "runtriage
+itself needs attention" and `3` as "nothing to diagnose yet".
 
 ## Install and first run
 
@@ -68,8 +69,9 @@ cache `.runtriage/`), or runtriage starts from empty each time.
 ## GitHub Action
 
 - The step fails with `runtriage diagnose failed with exit code 2`: runtriage could not run
-  (often a wrong `project-dir`, or no dbt run because `dbt build` never started). Read the
-  error line above it.
+  (unreadable run record, unreachable service). Read the error line above it.
+- A warning `no dbt run found in ...`: the step ran before any `dbt build`, or `project-dir`
+  is wrong. The build stays green; set `fail-on-no-run: "true"` to fail it instead.
 - No pull request comment: the job needs `permissions: pull-requests: write`, and a pull
   request from a fork gets a read-only token, so only the job summary is written.
 - Pin the action to a tag: `anjolok1997/runtriage@v0.3.0`.

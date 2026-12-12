@@ -571,7 +571,7 @@ runtriage bench [OPTIONS]
 
 **Exit codes:** `0` nothing found, `1` failures (or anomalies) found and reported, `2`
 runtriage could not run (unreadable run record, unreachable orchestrator, unexpected
-error). Calls to model providers, Dagster, Airflow and the trackers are retried up to
+error), `3` no dbt run found to diagnose (`diagnose` only). Calls to model providers, Dagster, Airflow and the trackers are retried up to
 three times on timeouts, 429 and 5xx. A damaged history, index or recurrence file is moved
 to `<name>.corrupt` with a warning and treated as empty.
 
