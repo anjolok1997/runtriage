@@ -60,6 +60,8 @@ def diagnose_run(run_record: str | None = None, project_dir: str = ".", use_agen
         from .adapters.dbt import collect
 
         ctx = collect(project_dir)
+        if ctx.run_results_error and not ctx.parse_error:
+            return f"Could not read the dbt run: {ctx.run_results_error}"
     if ctx.run_results_stale and not ctx.parse_error:
         notes.append("warning: run_results.json is older than the latest log; results may be from a previous run.")
     args = _agent_args(project_dir, index_path, use_agent, verify)

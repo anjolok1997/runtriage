@@ -187,6 +187,9 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
             return 2
     else:
         ctx = collect(args.project_dir, target_dir=args.target_dir, log_path=args.log)
+        if ctx.run_results_error and not ctx.parse_error:
+            print(f"Could not read the dbt run: {ctx.run_results_error}", file=sys.stderr)
+            return 2
         results_file = Path(args.project_dir) / args.target_dir / "run_results.json"
         if not ctx.parse_error and not results_file.exists():
             print(f"No dbt run found: {results_file} does not exist. Run `dbt build` first, point "

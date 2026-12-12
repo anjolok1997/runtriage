@@ -18,6 +18,9 @@
   and exit 0. The GitHub Action turns exit 3 into a warning and stays green; set the new
   input `fail-on-no-run: "true"` to fail the step instead. `runtriage mcp`
   without the extra names the fix (`pip install "runtriage[mcp]"`) instead of a traceback.
+- **A truncated or empty `run_results.json`** (dbt killed mid-write) used to read as a green
+  run ("No failures found", exit 0). It now exits 2 with a message, in the CLI and the MCP
+  tool; a result entry without `unique_id` is skipped instead of crashing the diagnosis.
 - **Malformed run records** (bad JSON, a step without an `id`, `null` fields) give a clear
   message and exit 2 instead of a traceback.
 - **Airflow live read:** task instances are paged (the API returns 100 by default), a
