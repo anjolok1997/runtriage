@@ -48,3 +48,22 @@ def test_hardware_reads_the_machine_and_does_not_invent_a_gpu():
     assert info["cpu_count"] >= 1
     assert info["mem_total_mib"] > 0
     assert info["gpu"] is None or isinstance(info["gpu"], str)
+
+
+def test_hardware_falls_back_to_sysctl_when_proc_is_missing(monkeypatch):
+    real_exists = record_eval.Path.exists
+    monkeypatch.setattr(record_eval.Path, "exists", lambda self: False if str(self).startswith("/proc/") else real_exists(self))
+    values = {"machdep.cpu.brand_string": "Test CPU", "hw.memsize": str(4 * 1024 * 1024 * 1024)}
+    monkeypatch.setattr(record_eval, "_sysctl", lambda name: values.get(name))
+    assert record_eval._cpu_model() == "Test CPU"
+    assert record_eval._mem_total_mib() == 4096
+
+
+def test_hardware_refuses_to_guess_when_no_source_works(monkeypatch):
+    real_exists = record_eval.Path.exists
+    monkeypatch.setattr(record_eval.Path, "exists", lambda self: False if str(self).startswith("/proc/") else real_exists(self))
+    monkeypatch.setattr(record_eval, "_sysctl", lambda name: None)
+    with pytest.raises(SystemExit):
+        record_eval._cpu_model()
+    with pytest.raises(SystemExit):
+        record_eval._mem_total_mib()

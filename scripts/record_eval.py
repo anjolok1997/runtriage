@@ -23,18 +23,39 @@ def _git(*args: str) -> str:
     return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True).strip()
 
 
+def _sysctl(name: str) -> str | None:
+    """Read one value from sysctl (macOS and BSD); None when it is not available."""
+    try:
+        out = subprocess.check_output(["sysctl", "-n", name], text=True, stderr=subprocess.DEVNULL)
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return None
+    return out.strip() or None
+
+
 def _cpu_model() -> str:
-    for line in Path("/proc/cpuinfo").read_text().splitlines():
-        if line.startswith("model name"):
-            return line.split(":", 1)[1].strip()
-    raise SystemExit("error: /proc/cpuinfo has no model name; not recording hardware.")
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.exists():
+        for line in cpuinfo.read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    else:
+        brand = _sysctl("machdep.cpu.brand_string")
+        if brand:
+            return brand
+    raise SystemExit("error: could not read the CPU model from /proc/cpuinfo or sysctl; not recording hardware.")
 
 
 def _mem_total_mib() -> int:
-    for line in Path("/proc/meminfo").read_text().splitlines():
-        if line.startswith("MemTotal:"):
-            return int(line.split()[1]) // 1024
-    raise SystemExit("error: /proc/meminfo has no MemTotal; not recording hardware.")
+    meminfo = Path("/proc/meminfo")
+    if meminfo.exists():
+        for line in meminfo.read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) // 1024
+    else:
+        memsize = _sysctl("hw.memsize")
+        if memsize and memsize.isdigit():
+            return int(memsize) // (1024 * 1024)
+    raise SystemExit("error: could not read total memory from /proc/meminfo or sysctl; not recording hardware.")
 
 
 def hardware() -> dict:
