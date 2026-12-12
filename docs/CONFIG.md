@@ -60,11 +60,16 @@ Keep `history.json` between runs. In CI, cache it, or every run is a first run.
 
 ### Database access
 
-- With `model`, checks run through dbt (`--project-dir`, `--profiles-dir`).
+- With `model`, checks run through dbt (`--project-dir`, `--profiles-dir`). The agent's `run_sql`
+  tool also runs through `dbt show`, using the dbt profile it finds. That is usually the account
+  that builds your tables and can write. Set `DBT_PROFILES_DIR` to a folder with a profile for a
+  read-only account before running runtriage.
 - With `table`, pass `--database-url` or set `RUNTRIAGE_DATABASE_URL`. `sqlite:///path.db`
   works out of the box; other databases need `pip install "runtriage[sql]"` plus the driver.
 - Use a **read-only database account**. runtriage parses queries and refuses anything that is
-  not a `SELECT`, but the account's permissions are the real safeguard.
+  not a `SELECT`, but the account's permissions are the real safeguard. On PostgreSQL URLs each
+  check also runs in a read-only transaction with a 30 second statement timeout. Other databases
+  get the parser and the account's own permissions only.
 
 ### Exit codes of `runtriage check`
 

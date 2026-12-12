@@ -38,7 +38,7 @@ $ runtriage diagnose --run run.json
 2. **One report per root cause.** Failures explained by a failing upstream step are grouped under it.
 3. **Honest about confidence.** A fix is stated only for high-confidence diagnoses. A symptom is labelled as a symptom.
 4. **Rules before models.** Known errors cost nothing and need no API key.
-5. **Read-only.** The agent's SQL is parsed and anything that is not a single `SELECT` is refused. That parser is a second line of defence: the real safeguard is to give runtriage a read-only database account.
+5. **Read-only.** The agent's SQL is parsed and anything that is not a single `SELECT` is refused. That parser is a second line of defence. The real safeguard is a read-only database account, and for dbt projects a separate read-only dbt profile (see [Read-only database access](#read-only-database-access)).
 
 ## How it works
 
@@ -170,11 +170,16 @@ and pass it with `--run`.
 
 ```bash
 docker build -t runtriage .
-docker run --rm -v "$PWD":/work runtriage diagnose --run run.json --no-record
+docker run --rm -v "$PWD":/work:ro runtriage diagnose --run run.json --no-record
 ```
 
 The image holds runtriage and nothing else (no dbt, no Dagster) and runs as a non-root user in
-`/work`. Mount your project there and pass keys with `-e GROQ_API_KEY`. You build it yourself;
+`/work`. Mount your project there read-only (`:ro`) and pass keys with `-e GROQ_API_KEY`; do not
+mount a folder that holds `.env` files or key files you do not want the container to read. Anything runtriage writes (the
+agent trace in `traces/`, `--output`, `--save-record`, incident history, `index`, `resolve`) needs a writable
+place: drop `:ro` for those runs or point them at `/tmp`. Checks that
+query a database need a driver in the image: build with `--build-arg EXTRAS=sql` and install the
+driver (for example `psycopg2-binary`) in a derived image, since the image ships none. You build it yourself;
 no image is published.
 
 ## Example pipeline
@@ -479,7 +484,25 @@ runtriage check --checks checks.json --database-url postgresql://readonly@wareho
 ```
 
 Use a read-only database user: queries are parsed and refused if they could write, but
-the database's own permissions are the real guarantee.
+the database's own permissions are the real guarantee. With a PostgreSQL URL, each check also
+runs in a read-only transaction with a 30 second statement timeout.
+
+### Read-only database access
+
+The agent's `run_sql` tool runs through `dbt show`, so it connects with whatever dbt profile it
+finds: normally the same account that builds your tables, which can write. Do not rely on the
+parser alone. Create a read-only account and a second dbt profile that uses it, then point dbt at
+that profile before running runtriage:
+
+```bash
+export DBT_PROFILES_DIR=/path/to/readonly-profiles   # holds a profiles.yml with the read-only user
+runtriage diagnose --project-dir . --agent
+```
+
+The parser refuses writes, file and URL reads, credential catalogs, locks and recursive queries,
+but it cannot know every function every database has. Not covered by tests against a live
+database: the read-only account itself, and `DBT_PROFILES_DIR` with `dbt show` (standard dbt
+behaviour, not run here).
 
 ## CLI reference
 

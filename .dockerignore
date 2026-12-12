@@ -9,3 +9,12 @@
 demo_shop/.runs
 demo_dbt/target
 *.egg-info
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+.runtriage
+traces
