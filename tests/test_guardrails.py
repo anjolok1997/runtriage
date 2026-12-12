@@ -50,3 +50,34 @@ def test_bm25_finds_exact_names_and_returns_nothing_when_irrelevant():
     hits = idx.search("customer_id not found in stg_orders")
     assert hits and hits[0][0].id == "a"
     assert idx.search("kubernetes pod eviction") == []
+
+
+@pytest.mark.parametrize("sql,dialect", [
+    ("select * from duckdb_secrets()", "duckdb"),
+    ("select * from duckdb_settings()", "duckdb"),
+    ("select current_setting('s3_secret_access_key')", "duckdb"),
+    ("select query_to_xml('delete from t', true, true, '')", "postgres"),
+    ("select query_to_json('delete from t')", None),
+    ("select table_to_xml('t', true, true, '')", "postgres"),
+    ("select pg_advisory_lock(1)", "postgres"),
+    ("select pg_try_advisory_xact_lock(1)", "postgres"),
+    ("select * from pg_stat_activity", "postgres"),
+    ("select * from pg_catalog.pg_shadow", "postgres"),
+    ("select rolpassword from pg_authid", "postgres"),
+    ("select * from PG_SETTINGS", "postgres"),
+    ("with recursive t(n) as (select 1 union all select n + 1 from t) select count(*) from t", None),
+    ("select * from (select 1) x where exists (select 1 from pg_shadow)", "postgres"),
+])
+def test_leaky_or_unbounded_selects_refused(sql, dialect):
+    with pytest.raises(GuardrailError):
+        check_read_only_sql(sql, dialect)
+
+
+@pytest.mark.parametrize("sql", [
+    "select count(*) from orders where created_at > now() - interval '1 day'",
+    "with a as (select id from orders), b as (select id from a) select count(*) from b",
+    "select o.id, c.name from orders o join customers c on c.id = o.customer_id limit 10",
+    "select * from information_schema.columns where table_name = 'orders'",
+])
+def test_ordinary_diagnostic_queries_still_allowed(sql):
+    assert check_read_only_sql(sql) == sql

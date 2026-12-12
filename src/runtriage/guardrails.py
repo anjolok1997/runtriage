@@ -34,8 +34,17 @@ DENIED_FUNCTIONS = frozenset("""
     load_extension readfile writefile fts3_tokenizer
     sleep benchmark load_file sys_exec sys_eval
     xp_cmdshell xp_dirtree xp_fileexist openrowset opendatasource openquery
+    duckdb_secrets duckdb_settings duckdb_extensions current_setting
+    query_to_xml query_to_xml_and_xmlschema query_to_json table_to_xml table_to_xml_and_xmlschema
+    cursor_to_xml schema_to_xml database_to_xml
 """.split())
-DENIED_PREFIXES = ("system$", "xp_", "pg_ls_", "dblink")
+DENIED_PREFIXES = ("system$", "xp_", "pg_ls_", "dblink", "pg_advisory", "pg_try_advisory")
+# Catalog tables and views that hold credentials, other sessions' queries or server settings.
+# A SELECT on them is not a write, but it leaks secrets the agent has no reason to read.
+DENIED_TABLES = frozenset("""
+    pg_shadow pg_authid pg_stat_activity pg_user_mappings pg_user_mapping pg_settings pg_file_settings
+    pg_hba_file_rules pg_stat_ssl pg_stat_gssapi
+""".split())
 
 
 def _function_name(node: exp.Func) -> str:
@@ -65,7 +74,12 @@ def check_read_only_sql(sql: str, dialect: str | None = None) -> str:
         name = _function_name(func)
         if name in DENIED_FUNCTIONS or name.startswith(DENIED_PREFIXES):
             raise GuardrailError(f"The function {name}() is not allowed: it reads files, opens connections or changes state.")
+    for cte in stmt.find_all(exp.With):
+        if cte.args.get("recursive"):
+            raise GuardrailError("Recursive CTEs are not allowed: they can run without end. Use a plain SELECT.")
     for table in stmt.find_all(exp.Table):
+        if (table.name or "").lower() in DENIED_TABLES:
+            raise GuardrailError(f"The table {table.name} holds credentials or server state and may not be read.")
         target = table.this
         if isinstance(target, exp.Literal) or _file_like(table.name or ""):
             raise GuardrailError("Reading a file or URL as a table is not allowed.")
