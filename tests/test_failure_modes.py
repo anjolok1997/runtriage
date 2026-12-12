@@ -55,3 +55,41 @@ def test_slack_timeout_is_reported_not_raised():
         raise httpx.ReadTimeout("slow", request=request)
     client = httpx.Client(transport=httpx.MockTransport(handler))
     assert "could not reach Slack" in notify.post_slack({"text": "x"}, "https://hooks.example/x", client=client)
+
+
+# ---------- live clients and CLI exit codes ----------
+
+def _patch_client(monkeypatch, handler):
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda *a, **k: real(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr("runtriage.retry.time.sleep", lambda s: None)
+
+
+def test_dagster_that_never_answers_exits_2_with_a_message(monkeypatch, capsys):
+    def handler(request):
+        raise httpx.ConnectTimeout("no answer", request=request)
+    _patch_client(monkeypatch, handler)
+    assert main(["diagnose", "--dagster", "http://dagster.invalid", "--no-record"]) == 2
+    err = capsys.readouterr().err
+    assert "Could not read the run" in err and "Traceback" not in err
+
+
+def test_airflow_bad_credentials_exit_2_with_a_message(monkeypatch, capsys):
+    _patch_client(monkeypatch, lambda request: httpx.Response(401, json={"detail": "Unauthorized"}))
+    assert main(["diagnose", "--airflow", "http://airflow.invalid", "--dag-id", "d", "--no-record"]) == 2
+    err = capsys.readouterr().err
+    assert "Could not read the run" in err and "Traceback" not in err
+
+
+def test_airflow_serving_html_instead_of_json_exits_2(monkeypatch, capsys):
+    _patch_client(monkeypatch, lambda request: httpx.Response(200, text="<html>login</html>"))
+    assert main(["diagnose", "--airflow", "http://airflow.invalid", "--dag-id", "d", "--no-record"]) == 2
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_index_where_every_source_failed_is_not_exit_1(monkeypatch, tmp_path, capsys):
+    """Exit 1 means 'failures found'; a sync that produced nothing is runtriage not working."""
+    monkeypatch.setenv("LINEAR_API_KEY", "k")
+    _patch_client(monkeypatch, lambda request: httpx.Response(500))
+    assert main(["index", "--output", str(tmp_path / "index.json")]) == 2
+    assert "sync failed" in capsys.readouterr().err

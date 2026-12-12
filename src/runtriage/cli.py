@@ -258,7 +258,7 @@ def cmd_index(args: argparse.Namespace) -> int:
     if not chunks:
         print("Nothing to index. Set LINEAR_API_KEY, JIRA_API_TOKEN, NOTION_API_KEY or GITHUB_REPO, or pass --incidents.",
               file=sys.stderr)
-        return 1
+        return 2  # 1 means "failures found"; an index that could not be built is runtriage not working
 
     save_chunks(chunks, args.output)
     print(f"Index saved to {args.output} ({len(chunks)} chunks)", file=sys.stderr)
