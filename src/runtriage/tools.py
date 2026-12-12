@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
 
 import sqlglot
@@ -74,6 +75,38 @@ def _no_data_violation(tree: exp.Expression) -> str | None:
     return None
 
 
+
+
+def _git_revision(base: str | None) -> str:
+    """A revision name. Anything git would read as an option is refused.
+
+    `git diff --output=<file>` writes that file, so a model-supplied base must
+    never be allowed to look like a flag.
+    """
+    if not isinstance(base, str) or any(ch in base for ch in "\x00\n\r"):
+        raise GuardrailError("git base must be a revision like HEAD~1, not a git option.")
+    revision = base.strip()
+    if not revision or revision.startswith("-"):
+        raise GuardrailError("git base must be a revision like HEAD~1, not a git option.")
+    return revision
+
+
+def _git_path(project_dir: str, path: str) -> str:
+    """A path relative to the project. Options and paths outside the project are refused."""
+    if not isinstance(path, str) or any(ch in path for ch in "\x00\n\r"):
+        raise GuardrailError("git path must be a file inside the project, not a git option.")
+    raw = path.strip()
+    if not raw or raw.startswith("-"):
+        raise GuardrailError("git path must be a file inside the project, not a git option.")
+    root = Path(project_dir).resolve()
+    try:
+        relative = (root / raw).resolve().relative_to(root)
+    except ValueError:
+        raise GuardrailError("git path must stay inside the project directory.") from None
+    relative_s = relative.as_posix()
+    if relative_s.startswith("-"):
+        raise GuardrailError("git path must be a file inside the project, not a git option.")
+    return relative_s
 
 
 TRUTHY, FALSY = {"1", "true", "yes", "on"}, {"0", "false", "no", "off"}
@@ -147,18 +180,23 @@ class Toolbox:
         return f"-- {node.get('original_file_path')}\n{node.get('raw_code', '(no SQL: this is a seed or source)')}"
 
     def git_changes(self, path: str | None = None, base: str = "HEAD~1") -> str:
-        if not isinstance(base, str) or not GIT_REF.fullmatch(base):
-            raise GuardrailError("base is not a valid git ref (use a branch, tag, commit or HEAD~N).")
-        cmd = ["git", "-C", self.ctx.project_dir, "diff", "--no-ext-diff", "--no-textconv", base, "--"]
+        """Read-only `git diff`. `base` is a revision; `path` must stay inside the project.
+
+        `--no-ext-diff` and `--no-textconv` keep a repo-configured helper from running.
+        """
+        revision = _git_revision(base)
+        # Flags we add ourselves stay in front of the revision, and the revision is
+        # checked so it cannot smuggle another flag (for example --output=<file>).
+        cmd = ["git", "-C", self.ctx.project_dir, "diff", "--no-ext-diff", "--no-textconv", revision, "--"]
         if path:
-            cmd.append(path)
+            cmd.append(_git_path(self.ctx.project_dir, path))
         try:
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         except (FileNotFoundError, subprocess.TimeoutExpired) as e:
             return f"git unavailable: {e}"
         if out.returncode != 0:
             return f"git diff failed: {out.stderr.strip()[:300]}"
-        return out.stdout[:6000] or f"No changes against {base}."
+        return out.stdout[:6000] or f"No changes against {revision}."
 
     def run_sql(self, sql: str) -> str:
         """Read-only SQL through `dbt show`, so it uses the project's own connection."""
@@ -209,7 +247,11 @@ class Toolbox:
         }
 
     def call(self, name: str, arguments: dict[str, Any]) -> str:
-        """Single entry point for the agent loop: budget check, dispatch, errors as text."""
+        """Single entry point for the agent loop: budget check, dispatch, errors as text.
+
+        A timeout or any other unexpected tool failure is text too. Raising would abort
+        the investigation; the model can narrow the request and try again.
+        """
         tools = self.registry()
         if name not in tools:
             return f"Unknown tool {name}. Available: {', '.join(tools)}"
@@ -224,11 +266,13 @@ class Toolbox:
         except TypeError as e:
             return f"Bad arguments for {name}: {e}"
         except subprocess.TimeoutExpired as e:
-            return f"{name} timed out after {e.timeout:g}s. Try a narrower request."
+            waited = f" after {e.timeout:g}s" if isinstance(e.timeout, (int, float)) else ""
+            return f"{name} timed out{waited}. Narrow the request and try again."
         except FileNotFoundError as e:
             return f"{name} is not available here ({e.filename or e}): it needs a tool that is not installed."
         except Exception as e:  # a failing tool is information for the model, not a crash
-            return f"{name} failed: {type(e).__name__}: {str(e)[:300]}"
+            detail = f"{type(e).__name__}: {e}"
+            return f"{name} failed: {detail[:400]}"
 
 
 # JSON schemas in the common function-calling format, for any provider.
@@ -241,7 +285,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
      "parameters": {"type": "object", "properties": {"model": {"type": "string"}, "direction": {"type": "string", "enum": ["up", "down"]}}, "required": ["model"]}},
     {"name": "get_model_sql", "description": "The SQL source of a model.",
      "parameters": {"type": "object", "properties": {"model": {"type": "string"}}, "required": ["model"]}},
-    {"name": "git_changes", "description": "git diff of the project against a base ref (default HEAD~1), optionally for one file.",
+    {"name": "git_changes", "description": "Read-only git diff against a revision (default HEAD~1), optionally for one file inside the project. base is a revision such as HEAD~1, not a git option.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "base": {"type": "string"}}}},
     {"name": "run_sql", "description": "Run ONE read-only SELECT through dbt. Use {{ ref('model') }} to reference models. Results are row-limited.",
      "parameters": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},

@@ -1,0 +1,31 @@
+# Synthetic shop, Postgres, then dbt build. The database password is a local
+# demo password. There is no production data in this compose file.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  pipeline:
+    build:
+      context: ..
+      dockerfile: demo_shop/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SHOP_TARGET: postgres
+      SHOP_PGHOST: postgres
+      SHOP_PGUSER: shop
+      SHOP_PGPASSWORD: shop
+      SHOP_PGDATABASE: shop
+    working_dir: /app

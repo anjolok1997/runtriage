@@ -1,6 +1,8 @@
 """Tests for the agent harness and providers."""
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 
 from runtriage.harness import (
@@ -200,6 +202,33 @@ def test_verification_can_lower_confidence_but_never_raise_it():
 
     failed = verify_diagnosis(d, ctx, Broken())
     assert apply_verification(d, failed) == d
+
+
+@pytest.mark.parametrize("error, snippet", [
+    (subprocess.TimeoutExpired(["dbt", "show"], 120), "timed out"),
+    (RuntimeError("dbt exploded"), "RuntimeError: dbt exploded"),
+])
+def test_agent_continues_after_a_tool_failure(simple_ctx, tmp_path, monkeypatch, error, snippet):
+    """A tool timeout or unexpected error is text for the model, not a crashed loop."""
+    def boom(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr("runtriage.tools.subprocess.run", boom)
+    provider = MockProvider([
+        LLMResponse(text=None, tool_calls=[ToolCall(id="1", name="run_sql", arguments={"sql": "select 1"})]),
+        LLMResponse(
+            text='{"failure_type": "unknown", "model": "orders", "summary": "The query did not finish.", '
+                 '"evidence": ["tool error"], "confidence": "low"}',
+            tool_calls=[],
+        ),
+    ])
+    toolbox = Toolbox(ctx=simple_ctx, index=BM25Index([]), budget=Budget())
+    diagnosis = run_agent(toolbox, provider, Trace(tmp_path / "trace.jsonl"))
+
+    assert diagnosis.summary == "The query did not finish."
+    assert provider.call_count == 2
+    tool_msg = provider.messages_received[1][-1]
+    assert tool_msg["role"] == "tool" and snippet in tool_msg["content"]
 
 
 def test_model_outage_keeps_the_rules_result(simple_ctx, tmp_path):

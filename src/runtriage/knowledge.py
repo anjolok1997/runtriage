@@ -1,8 +1,9 @@
 """Knowledge index for retrieval: model docs from the manifest plus team incident notes.
 
-v0.1 uses BM25 keyword search (no dependencies, works offline, good at exact
-table and column names). Adding embeddings for hybrid search is on the roadmap:
-implement `EmbeddingIndex` with the same `search()` signature and combine scores.
+BM25 keyword search has no extra dependencies, works offline, and is good at exact
+table and column names. Semantic search is optional and lives in `embeddings.py`:
+`EmbeddingIndex` uses the same `search()` signature, and `HybridIndex` combines
+the two by reciprocal rank fusion.
 """
 from __future__ import annotations
 

@@ -164,7 +164,7 @@ def test_git_changes_cannot_be_given_a_git_option(tmp_path):
     out = _box(tmp_path).call("git_changes", {"base": f"--output={victim}"})
 
     assert victim.read_text() == "keep me"
-    assert "not a valid" in out
+    assert "REFUSED" in out
     assert "select 2" in _box(tmp_path).call("git_changes", {"base": "HEAD~1"})  # normal use still works
 
 

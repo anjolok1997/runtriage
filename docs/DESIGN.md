@@ -189,7 +189,8 @@ because it is the kind of thing that gets skipped.
 ### D6 — Refused calls come back as text, not exceptions
 
 `Toolbox.call()` catches `GuardrailError` and returns `"REFUSED: <reason>"` as the tool
-result. The agent loop has no `try`/`except` around guardrails.
+result. A timeout or any other unexpected tool failure is returned as text the same way.
+The agent loop has no `try`/`except` around tool calls.
 
 *Why.* A refusal is information the model can use — it can narrow the query and try again
 within the same investigation. Raising instead would abort a run over a recoverable
@@ -400,7 +401,7 @@ measured is worse than one that admits the gap.
 
 ### Measured
 
-- **126 tests**, 123 passing and 3 skipped pending a dbt environment.
+- **147 tests.** The three dbt scenario tests skip when `dbt` is not on `PATH`.
 - **MCP server**: each tool is tested directly, through the SDK's in-process client, and
   end to end by starting `runtriage mcp` as a subprocess and calling a tool over stdio.
 - **Signature coverage**: each of the 21 signatures has a test with a realistic error
@@ -449,7 +450,7 @@ verifier runs on a different model, and the package metadata is current).
 
 | | Gap | Consequence |
 |---|---|---|
-| **1** | Nothing that talks to an outside service has been run against it: the model providers (Groq, Gemini, Claude, Ollama, OpenRouter), the verifier, and the Linear, Jira, Notion and GitHub connectors are tested offline only. | Request and response shapes are checked; authentication, rate limits, pagination at scale and real model behaviour are not. Expect first-contact fixes. |
+| **1** | Groq, Gemini, Claude, OpenRouter, a verifier model different from the agent, and the Linear, Jira, Notion and GitHub connectors are tested offline only. One local Ollama model has a recorded run on the synthetic shop zoo (README Evaluation); that run used the same model as its verifier. | Request and response shapes are checked; authentication, rate limits, pagination at scale and behaviour of the providers that have not been called are not. Expect first-contact fixes. |
 | **2** | The default verifier model id (`openai/gpt-oss-120b`) and the Groq price table are hardcoded and were not checked against the live service. Gemini, OpenRouter and custom endpoints have no price table at all; their cost is estimated at a flat $1 / $4 per million input / output tokens. Claude models missing from its table (cached 2026-11-03) are charged at the Opus rate. | If the model id is not available, verification reports that it could not run and changes nothing. Costs for models missing from the table are estimated at the default rate, so the dollar cap is approximate; the token and step caps are exact. |
 | **3** | The embedding path has never been exercised: the fusion logic is tested with a stand-in ranker, `EmbeddingIndex` itself is not. | `--embeddings` may need fixes on first use. Keyword search does not depend on it. |
 | **4** | The Airflow adapter is tested only against stand-in objects. | Unproven against a real Airflow install. The test says so in its docstring. |

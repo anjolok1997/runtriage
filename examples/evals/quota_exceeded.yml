@@ -1,0 +1,33 @@
+# A case that is not part of the shop zoo. Copy this file, point the error at a
+# failure you care about, and run:
+#   runtriage bench --scenarios examples/evals --results my_eval.json --table my_eval.md
+id: our_warehouse_quota
+description: >
+  Example custom case. A warehouse load failed because a credit quota was
+  exceeded. This is not a failure from demo_shop and it is not part of the
+  published score.
+category: warehouse_quota
+record:
+  format: runtriage/1
+  source: airflow
+  run_id: example-quota
+  steps:
+    - id: load_orders
+      kind: task
+      status: failed
+      error_type: ProgrammingError
+      error: Warehouse quota exceeded for WH_ANALYTICS (daily credit cap).
+      upstream: []
+    - id: build_orders
+      kind: task
+      status: skipped
+      upstream: [load_orders]
+expected:
+  failure_type: rate_limited
+  model: load_orders
+  column: null
+  evidence:
+    - "ProgrammingError on load_orders names the warehouse credit quota."
+  fix: Retry with backoff and check whether the warehouse credit cap or the size of this load changed.
+  solvable_by_rules: true
+  solvable_by_agent: true
