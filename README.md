@@ -150,7 +150,9 @@ requests from forks — see [design §2, G6](docs/DESIGN.md#2-goals-and-non-goal
 
 Pin the action to a release tag (`anjolok1997/runtriage@v0.3.0`), not `main`. It needs Python 3
 and the `gh` CLI on the runner (both are on `ubuntu-latest`), and a job with
-`pull-requests: write` permission to post the comment.
+`pull-requests: write` permission to post the comment. Give the job only `contents: read` and
+`pull-requests: write`, trigger it on `pull_request` and never on `pull_request_target` with a
+checkout of the pull request's code, and do not run the agent (`--agent`) on forks.
 
 **From a running Dagster or Airflow** (no run file needed):
 

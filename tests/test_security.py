@@ -302,3 +302,15 @@ def test_mcp_check_data_does_not_take_a_database_url_from_the_assistant():
     from runtriage import mcp_server
 
     assert "database_url" not in inspect.signature(mcp_server.check_data).parameters
+
+
+def test_report_names_with_newlines_cannot_start_a_new_markdown_block():
+    """Model, column and downstream names come from run data: a newline must not open a heading or list."""
+    from runtriage import report
+    from runtriage.models import Confidence, Diagnosis, FailureType
+
+    d = Diagnosis(list(FailureType)[0], "stg\n# injected", "col\n- evil", "summary", ["evidence"], None,
+                  Confidence.LOW, "rules", related_failures=["model.p.a\n## x", "b\n::warning::y"])
+    for text in (report.to_markdown([d]), report.to_text([d], verbose=True)):
+        assert all(not line.lstrip().startswith(("#", "- evil", "::")) or line.startswith("### runtriage")
+                   for line in text.splitlines()), text

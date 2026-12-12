@@ -223,3 +223,21 @@ file holds only command allow-rules (no secrets) but is not git-ignored: add it 
 2. **SEC-M2**: confirm that `min`/`max` stay available in `no_data` mode, or ban them and accept less useful diagnoses.
 3. **SEC-I1**: add upper bounds and a constraints file (touches `pyproject.toml`, which another teammate is editing).
 4. Add the database-role guidance (section 1) to the README.
+
+## Round 2 (Phase 1 hardening, local only)
+
+Nothing here was run against a live database, a live model or a GitHub runner.
+
+| ID | Severity | Finding | State |
+|----|----------|---------|-------|
+| R2-1 | Medium | The SQL guard allowed `duckdb_secrets()`, `duckdb_settings()`, `current_setting()`, `query_to_xml()` (runs a SQL string), `pg_advisory_lock*`, `pg_shadow`, `pg_authid`, `pg_stat_activity`, `pg_settings` and unbounded recursive CTEs | Fixed in the guard, 18 tests (the parser is still a second line of defence) |
+| R2-2 | Medium | The SQLAlchemy check path had no read-only session and no time limit | Fixed for PostgreSQL: read-only transaction and 30 s statement timeout. Tested with a fake connection only. Other databases: parser plus account permissions |
+| R2-3 | Medium | The agent's `run_sql` runs through `dbt show` with the dbt profile it finds, normally the account that builds tables | Documented: use a separate read-only profile via `DBT_PROFILES_DIR`. Not enforced by code |
+| R2-4 | Low | Model, column and downstream names from run data were not collapsed to one line, so a newline could start a heading or list in the PR comment | Fixed in `report.py`, 1 test |
+| R2-5 | Low | Docker: `.dockerignore` lacked env and key files; README mounted the project read-write; base image not pinned by digest | Ignore list and `:ro` fixed; digest pin needs a registry lookup, left as a comment in the Dockerfile |
+| R2-6 | Low | Action: inputs reach the shell only through `env:`; the comment is posted with `--body-file`; with `--output` nothing from the logs reaches stdout, so log text cannot form `::` workflow commands. `PROJECT_DIR` is echoed in a `::warning::` line, but it is set by the workflow author | Checked by reading; no code change. Third-party actions are still pinned by tag, not SHA |
+
+Still open: SEC-M1 (the MCP caller chooses paths and database URLs), SEC-L6 (wall clock of `dbt show` is 120 s per call,
+the `generate_series` and cross join cost on databases without a statement timeout), SEC-I1 (no dependency upper
+bounds or lock file, Actions pinned by tag), bare URLs in PR comments are still auto-linked, and the PostgreSQL
+`query_to_xml` write path was not confirmed on a live server.
