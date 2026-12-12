@@ -8,6 +8,8 @@
 > - **Sketch only:** Airflow callback adapter (unit-tested, not run against real Airflow).
 > - **Optional:** embedding search (`pip install "runtriage[embeddings]"`).
 
+*From a clone of this repository, with `pip install dagster`:*
+
 ```console
 $ python demo_dagster/run_scenario.py rate_limit run.json
 $ runtriage diagnose --run run.json
@@ -36,7 +38,7 @@ $ runtriage diagnose --run run.json
 2. **One report per root cause.** Failures explained by a failing upstream step are grouped under it.
 3. **Honest about confidence.** A fix is stated only for high-confidence diagnoses. A symptom is labelled as a symptom.
 4. **Rules before models.** Known errors cost nothing and need no API key.
-5. **Read-only.** The agent's SQL is parsed and anything that is not a single `SELECT` is refused.
+5. **Read-only.** The agent's SQL is parsed and anything that is not a single `SELECT` is refused. That parser is a second line of defence: the real safeguard is to give runtriage a read-only database account.
 
 ## How it works
 
@@ -69,8 +71,27 @@ report layers never mention Dagster or dbt.
 ## Quickstart
 
 ```bash
-pip install git+https://github.com/anjolok1997/runtriage
+pip install "git+https://github.com/anjolok1997/runtriage@v0.3.0"   # Python 3.10 or newer; not on PyPI yet
+runtriage --version
 ```
+
+**Try it in one minute, with no orchestrator and no API key.** Save this failed run as
+`run.json` (the [run record](src/runtriage/adapters/record.py) format) and diagnose it:
+
+```bash
+cat > run.json << 'EOF'
+{"format": "runtriage/1", "source": "demo", "run_id": "demo-1", "steps": [
+  {"id": "raw_reviews", "kind": "asset", "status": "failed", "upstream": [],
+   "error_type": "RateLimitError", "error": "HTTP 429 Too Many Requests: retry after 60 seconds"},
+  {"id": "clean_reviews", "kind": "asset", "status": "skipped", "upstream": ["raw_reviews"]}
+]}
+EOF
+runtriage diagnose --run run.json --no-record    # prints the five-line report; exit code 1 = failures found
+```
+
+The demo pipelines in this repository (`demo_dagster`, `demo_dbt`, `demo_shop`) are not part of
+the pip package: clone the repository to use them. Something not working? See
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 **Dagster** (in a failure hook, sensor or script):
 
@@ -127,6 +148,10 @@ default, and a full 60k-token run on the priciest models comes close to it.
 and [`action.yml`](action.yml). The rules layer needs no secrets, so it also works on pull
 requests from forks — see [design §2, G6](docs/DESIGN.md#2-goals-and-non-goals).
 
+Pin the action to a release tag (`anjolok1997/runtriage@v0.3.0`), not `main`. It needs Python 3
+and the `gh` CLI on the runner (both are on `ubuntu-latest`), and a job with
+`pull-requests: write` permission to post the comment.
+
 **From a running Dagster or Airflow** (no run file needed):
 
 ```bash
@@ -140,6 +165,17 @@ the failed task's log: the last `SomeError: message` line in it.
 
 **Anything else:** write the [run record](src/runtriage/adapters/record.py) JSON yourself
 and pass it with `--run`.
+
+## Docker
+
+```bash
+docker build -t runtriage .
+docker run --rm -v "$PWD":/work runtriage diagnose --run run.json --no-record
+```
+
+The image holds runtriage and nothing else (no dbt, no Dagster) and runs as a non-root user in
+`/work`. Mount your project there and pass keys with `-e GROQ_API_KEY`. You build it yourself;
+no image is published.
 
 ## Example pipeline
 
@@ -429,6 +465,7 @@ it departs from its baseline: row count below `threshold` × usual or above usua
   the median of the last 14 runs, leaving out flagged values so a bad day does not become
   normal. `"seasonality": "none"` on a check skips the weekday baseline.
 - Freshness and negative-value checks need no history.
+- Every option of the checks file: [docs/CONFIG.md](docs/CONFIG.md).
 - A check that cannot run is reported as a warning and makes the command exit 1.
 
 **Without dbt** (for example, the tables your Dagster assets or Airflow tasks write): use
@@ -529,6 +566,7 @@ runtriage bench [OPTIONS]
 | `GITHUB_TOKEN` | GitHub RAG | (optional for public repos) token with read access to pull requests |
 | `GITHUB_MAX_PRS` | GitHub RAG | (optional) cap on PRs indexed, default 100 |
 | `RUNTRIAGE_MAX_TOTAL_COST` | Agent | (optional) most USD one command may spend on models across all its root causes, default 1.0; each diagnosis also has its own $0.25 cap |
+| `RUNTRIAGE_HTTP_TIMEOUT` | Agent | (optional) seconds to wait for one model reply, default 120; raise it for a slow local model |
 | `RUNTRIAGE_DEBUG` | Any | (optional) set to `1` to see the Python traceback instead of a one-line error |
 
 **Exit codes:** `0` nothing found, `1` failures (or anomalies) found and reported, `2`

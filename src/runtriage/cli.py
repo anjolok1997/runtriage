@@ -184,6 +184,12 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
             return 2
     else:
         ctx = collect(args.project_dir, target_dir=args.target_dir, log_path=args.log)
+        results_file = Path(args.project_dir) / args.target_dir / "run_results.json"
+        if not ctx.parse_error and not results_file.exists():
+            print(f"No dbt run found: {results_file} does not exist. Run `dbt build` first, point "
+                  "--project-dir at your dbt project, or read a run with --run, --dagster or --airflow.",
+                  file=sys.stderr)
+            return 2
     if ctx.run_results_stale and not ctx.parse_error:
         print("warning: run_results.json is older than the latest log; results may be from a previous run.",
               file=sys.stderr)
@@ -346,6 +352,8 @@ def cmd_resolve(args: argparse.Namespace) -> int:
 
 def cmd_mcp(args: argparse.Namespace) -> int:
     try:
+        import mcp  # noqa: F401  (the import inside serve() is lazy, so check it here)
+
         from .mcp_server import serve
     except ImportError:
         print('The MCP server needs the mcp package: pip install "runtriage[mcp]"', file=sys.stderr)

@@ -13,6 +13,9 @@
   agent.
 - **Damaged state files** (recurrence, anomaly history, index) are moved aside and treated
   as empty, and are written atomically so an interrupted run cannot corrupt them.
+- **First-run messages.** `runtriage diagnose` in a folder with no dbt run now says
+  "No dbt run found" and exits 2, instead of "No failures found" and exit 0. `runtriage mcp`
+  without the extra names the fix (`pip install "runtriage[mcp]"`) instead of a traceback.
 - **Malformed run records** (bad JSON, a step without an `id`, `null` fields) give a clear
   message and exit 2 instead of a traceback.
 - **Airflow live read:** task instances are paged (the API returns 100 by default), a
@@ -25,6 +28,13 @@
   command, on top of the per-diagnosis cap. One failing investigation no longer stops the
   others.
 - CI: Python 3.10 and 3.12, a minimal-install leg, coverage, job timeouts.
+- A `Dockerfile` (core install, non-root, `docker build -t runtriage .`; extras with
+  `--build-arg EXTRAS=mcp,sql`). No image is published.
+- Package metadata for PyPI: project URLs, keywords, classifiers; the sdist leaves out the
+  large recorded eval files.
+- Docs: a [config reference](docs/CONFIG.md) for the checks file and a
+  [troubleshooting guide](docs/TROUBLESHOOTING.md); a no-setup first run in the README
+  quickstart.
 - `scripts/validate_dagster_live.sh`: runs `--dagster` against a real local Dagster.
 
 ## 0.3.0 — 2026-11-26

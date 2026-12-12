@@ -8,7 +8,22 @@ version = "0.3.0"
 description = "Find out why a pipeline run failed, in five lines. Works from Dagster, Airflow or dbt runs."
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
+keywords = ["dagster", "airflow", "dbt", "data-pipelines", "incident-response", "root-cause-analysis", "llm", "mcp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: System :: Monitoring",
+]
 dependencies = [
     "pyyaml>=6",
     "sqlglot>=25",
@@ -24,11 +39,20 @@ mcp = ["mcp>=2.3,<3"]
 anthropic = ["anthropic>=2.14,<3"]
 sql = ["sqlalchemy>=2"]
 
+[project.urls]
+Homepage = "https://github.com/anjolok1997/runtriage"
+Source = "https://github.com/anjolok1997/runtriage"
+Issues = "https://github.com/anjolok1997/runtriage/issues"
+Changelog = "https://github.com/anjolok1997/runtriage/blob/main/CHANGELOG.md"
+
 [project.scripts]
 runtriage = "runtriage.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/runtriage"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["demo_shop/live_agent.json", "docs/eval_baseline_rules.json", "runtriage-v0.1.zip", "run.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
