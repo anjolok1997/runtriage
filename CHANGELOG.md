@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **A crash no longer looks like a finding.** Unexpected errors exit 2 with a one-line
+  message (`RUNTRIAGE_DEBUG=1` for the traceback); exit 1 stays "failures found". The GitHub
+  Action reports a runtriage failure as a warning instead of hiding it, and no longer fails
+  a fork pull request whose token cannot comment.
+- **Agent tools cannot crash a diagnosis.** `run_sql` without dbt installed (every Dagster
+  or Airflow run), a tool timeout, or any unexpected tool error now comes back to the model
+  as text. Malformed tool-call arguments are reported to the model instead of aborting the
+  agent.
+- **Damaged state files** (recurrence, anomaly history, index) are moved aside and treated
+  as empty, and are written atomically so an interrupted run cannot corrupt them.
+- **Malformed run records** (bad JSON, a step without an `id`, `null` fields) give a clear
+  message and exit 2 instead of a traceback.
+- **Airflow live read:** task instances are paged (the API returns 100 by default), a
+  missing task log no longer aborts the read, and logs are requested as text.
+
+### Added
+- Retries with backoff (honouring `Retry-After`, capped at 30 s) on timeouts, 429 and 5xx
+  for model providers, Dagster, Airflow, Linear, Jira, Notion and GitHub.
+- `RUNTRIAGE_MAX_TOTAL_COST` (default $1.00): a spend limit across all root causes of one
+  command, on top of the per-diagnosis cap. One failing investigation no longer stops the
+  others.
+- CI: Python 3.10 and 3.12, a minimal-install leg, coverage, job timeouts.
+- `scripts/validate_dagster_live.sh`: runs `--dagster` against a real local Dagster.
+
 ## 0.3.0 — 2026-11-26
 
 ### Added

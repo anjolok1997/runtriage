@@ -1,0 +1,51 @@
+dags:
+  orders_etl:
+    extract_orders: []
+    transform_orders: [extract_orders]
+    load_warehouse: [transform_orders]
+    notify: [load_warehouse]
+
+# Runs where nothing needs diagnosing. Any diagnosis here is a false positive.
+cases:
+  - id: neg_dagster_green_run
+    source: dagster
+    difficulty: easy
+    tags: [no_failure]
+    realism: modelled
+    description: Every step succeeded.
+    dag: orders_etl
+    failed: {}
+    expected: {roots: []}
+
+  - id: neg_airflow_branch_skipped
+    source: airflow
+    difficulty: medium
+    tags: [no_failure]
+    realism: modelled
+    description: >
+      A branch operator skips the load and notify tasks on purpose (nothing new to load). Skipped
+      tasks without a failure are not an incident.
+    dag: orders_etl
+    failed: {}
+    status: {load_warehouse: skipped, notify: skipped}
+    expected: {roots: []}
+
+  - id: neg_dbt_green_build
+    source: dbt
+    difficulty: easy
+    tags: [no_failure]
+    realism: modelled
+    description: Every node passed.
+    dbt: {failed: {}}
+    expected: {roots: []}
+
+  - id: neg_dbt_warn_only
+    source: dbt
+    difficulty: medium
+    tags: [no_failure]
+    realism: modelled
+    description: A unique test configured with severity warn finds 2 duplicates. dbt exits 0; this is a warning, not a failed run.
+    dbt:
+      failed:
+        unique_orders_order_id: {status: warn, failures: 2, message: "Got 2 results, configured to warn if != 0"}
+    expected: {roots: []}

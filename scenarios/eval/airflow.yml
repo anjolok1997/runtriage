@@ -1,0 +1,259 @@
+dags:
+  partner_daily:
+    wait_for_partner_file: []
+    load_partner_file: [wait_for_partner_file]
+    build_report: [load_partner_file]
+  orders_etl:
+    extract_orders: []
+    transform_orders: [extract_orders]
+    load_warehouse: [transform_orders]
+    cleanup_tmp: [load_warehouse]
+    notify: [load_warehouse]
+
+# Airflow errors come from the last "SomeError: message" line of the task log (one line),
+# or the last three log lines when no such line exists (no etype).
+cases:
+  - id: af_sensor_timeout
+    source: airflow
+    difficulty: medium
+    tags: [ambiguous, cascade]
+    realism: modelled
+    description: >
+      A file sensor gives up after an hour. "Timed out" is true but is a symptom: the partner's
+      file never arrived.
+    dag: partner_daily
+    failed:
+      wait_for_partner_file:
+        etype: AirflowSensorTimeout
+        err: "Sensor has timed out; run duration of 3601.2 seconds exceeds the specified timeout of 3600.0."
+    expected:
+      roots:
+        - origin: wait_for_partner_file
+          failure_type: timeout
+          confidence: medium
+          downstream: [load_partner_file, build_report]
+          fix_any: [file, arrive, upstream, partner, deliver]
+
+  - id: af_db_connection_refused
+    source: airflow
+    difficulty: easy
+    tags: [warehouse, cascade]
+    realism: modelled
+    description: The warehouse is not accepting connections.
+    dag: orders_etl
+    failed:
+      load_warehouse:
+        etype: OperationalError
+        err: "connection to server at \"warehouse.internal\" (10.0.3.12), port 5432 failed: Connection refused"
+    expected:
+      roots:
+        - origin: load_warehouse
+          failure_type: connection_error
+          confidence: high
+          downstream: [cleanup_tmp, notify]
+          fix_any: [status, network, dns, reach, database]
+
+  - id: af_sigkill_oom
+    source: airflow
+    difficulty: medium
+    tags: [resources, rules_gap, ambiguous]
+    realism: modelled
+    description: >
+      The worker kills the task with SIGKILL and logs no Python exception. This is almost always
+      the out-of-memory killer, but the log never says so.
+    dag: orders_etl
+    failed:
+      transform_orders: {err: "Task exited with return code Negsignal.SIGKILL"}
+    expected:
+      roots:
+        - origin: transform_orders
+          failure_type: out_of_memory
+          confidence: medium
+          downstream: [load_warehouse, cleanup_tmp, notify]
+          fix_any: [memory, oom, batch]
+
+  - id: af_pod_oomkilled
+    source: airflow
+    difficulty: easy
+    tags: [resources]
+    realism: modelled
+    description: A Kubernetes pod running dbt is OOMKilled.
+    dag: orders_etl
+    failed:
+      transform_orders:
+        etype: AirflowException
+        err: "Pod dbt-run-7f3a returned a non-zero exit code 137: OOMKilled"
+    expected:
+      roots:
+        - origin: transform_orders
+          failure_type: out_of_memory
+          confidence: high
+          downstream: [load_warehouse, cleanup_tmp, notify]
+          fix_any: [memory, batch]
+
+  - id: af_missing_column_cascade
+    source: airflow
+    difficulty: easy
+    tags: [warehouse, cascade]
+    realism: modelled
+    description: A SQL task selects a column that no longer exists; three tasks are upstream_failed.
+    dag: orders_etl
+    failed:
+      transform_orders: {etype: UndefinedColumn, err: "column \"order_total\" does not exist"}
+    expected:
+      roots:
+        - origin: transform_orders
+          failure_type: missing_column
+          column: order_total
+          confidence: high
+          downstream: [load_warehouse, cleanup_tmp, notify]
+          fix_any: [renamed, dropped, upstream, order_total]
+
+  - id: af_trigger_rule_all_done
+    source: airflow
+    difficulty: hard
+    tags: [multi_failure, grouping_risk]
+    realism: modelled
+    description: >
+      extract_orders times out, so transform and load are upstream_failed. cleanup_tmp has
+      trigger_rule=all_done, so it still runs, and fails on its own with a permissions error.
+      It is downstream of the failure in the graph but is a second, unrelated cause.
+    dag: orders_etl
+    failed:
+      extract_orders:
+        etype: ReadTimeout
+        err: "HTTPSConnectionPool(host='api.shop.example', port=443): Read timed out. (read timeout=60)"
+      cleanup_tmp: {etype: PermissionError, err: "[Errno 13] Permission denied: '/data/tmp/orders_2026-12-11'"}
+    expected:
+      roots:
+        - origin: extract_orders
+          failure_type: timeout
+          confidence: [medium, high]
+          downstream: [transform_orders, load_warehouse, notify]
+          fix_any: [timeout, retry, status]
+        - origin: cleanup_tmp
+          failure_type: permission_denied
+          confidence: high
+          downstream: []
+          fix_any: [permission, grant, access, owner, chmod]
+
+  - id: af_bash_exit_code_1
+    source: airflow
+    difficulty: hard
+    tags: [honest_unknown]
+    realism: modelled
+    description: >
+      A BashOperator running dbt fails with "non-zero exit code 1". The real reason is in the
+      task log above the last line and is not in the record.
+    dag: orders_etl
+    failed:
+      transform_orders: {etype: AirflowException, err: "Bash command failed. The command returned a non-zero exit code 1."}
+    expected:
+      roots:
+        - origin: transform_orders
+          failure_type: unknown
+          confidence: low
+          downstream: [load_warehouse, cleanup_tmp, notify]
+
+  - id: af_http_403
+    source: airflow
+    difficulty: medium
+    tags: [api, rules_gap, ambiguous]
+    realism: modelled
+    description: The vendor API answers 403 Forbidden. A permission problem, not an expired token, but both are plausible.
+    dag: orders_etl
+    failed:
+      extract_orders:
+        etype: HTTPError
+        err: "403 Client Error: Forbidden for url: https://api.vendor.example/v1/exports"
+    expected:
+      roots:
+        - origin: extract_orders
+          failure_type: permission_denied
+          accept_types: [auth_failed]
+          confidence: medium
+          downstream: [transform_orders, load_warehouse, cleanup_tmp, notify]
+          fix_any: [permission, scope, access, key, role]
+
+  - id: af_bigquery_quota
+    source: airflow
+    difficulty: medium
+    tags: [warehouse, fix_quality]
+    realism: modelled
+    description: >
+      BigQuery's free daily scan quota is used up. Retrying with backoff will not help; the quota
+      has to be raised or billing enabled.
+    dag: orders_etl
+    failed:
+      transform_orders:
+        etype: Forbidden
+        err: "403 Quota exceeded: Your project exceeded quota for free query bytes scanned."
+    expected:
+      roots:
+        - origin: transform_orders
+          failure_type: rate_limited
+          confidence: [medium, high]
+          downstream: [load_warehouse, cleanup_tmp, notify]
+          fix_any: [billing, increase, raise, upgrade]
+
+  - id: af_bigquery_location
+    source: airflow
+    difficulty: hard
+    tags: [warehouse, ambiguous, fix_quality]
+    realism: modelled
+    description: >
+      The table exists, but the job runs in the US location and the table lives in EU. BigQuery
+      reports "Not found", so "check that it was built" sends the engineer the wrong way.
+    dag: orders_etl
+    failed:
+      transform_orders:
+        etype: NotFound
+        err: "404 Not found: Table my-proj:analytics.orders_daily was not found in location EU"
+    expected:
+      roots:
+        - origin: transform_orders
+          failure_type: missing_relation
+          confidence: medium
+          downstream: [load_warehouse, cleanup_tmp, notify]
+          fix_any: [location, region, eu]
+
+  - id: af_missing_column_named_timeout
+    source: airflow
+    difficulty: medium
+    tags: [misleading_token, warehouse]
+    realism: modelled
+    description: A missing column called retry_timeout. The word "timeout" must not make this a timeout.
+    dag: orders_etl
+    failed:
+      transform_orders: {etype: UndefinedColumn, err: "column \"retry_timeout\" does not exist"}
+    expected:
+      roots:
+        - origin: transform_orders
+          failure_type: missing_column
+          column: retry_timeout
+          confidence: high
+          must_not_be: [timeout]
+          downstream: [load_warehouse, cleanup_tmp, notify]
+          fix_any: [renamed, dropped, upstream, retry_timeout]
+
+  - id: af_unique_violation_key_401
+    source: airflow
+    difficulty: hard
+    tags: [misleading_token, warehouse]
+    realism: modelled
+    description: >
+      A load hits a duplicate key, and the duplicated order id is 401. The number must not be read
+      as an HTTP 401 and turn this into an authentication failure.
+    dag: orders_etl
+    failed:
+      load_warehouse:
+        etype: UniqueViolation
+        err: "duplicate key value violates unique constraint \"orders_pkey\" DETAIL: Key (order_id)=(401) already exists."
+    expected:
+      roots:
+        - origin: load_warehouse
+          failure_type: source_data_duplicates
+          confidence: medium
+          must_not_be: [auth_failed]
+          downstream: [cleanup_tmp, notify]
+          fix_any: [duplicate, dedup, rerun, idempotent, upsert, replay]

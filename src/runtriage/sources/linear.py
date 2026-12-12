@@ -7,6 +7,7 @@ from typing import Any, Iterator
 
 import httpx
 
+from ..retry import send
 from .base import Document, Source, parse_time
 
 LINEAR_API_URL = "https://api.linear.app/graphql"
@@ -32,8 +33,8 @@ class LinearSource(Source):
             "Authorization": self.api_key,
             "Content-Type": "application/json",
         }
-        resp = self.client.post(
-            LINEAR_API_URL,
+        resp = send(
+            self.client, "post", LINEAR_API_URL,
             headers=headers,
             json={"query": query, "variables": variables or {}},
         )

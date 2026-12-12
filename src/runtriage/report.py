@@ -9,13 +9,14 @@ from __future__ import annotations
 import json
 
 from .models import Confidence, Diagnosis
+from .redact import scrub, scrub_value
 
 ICON = {Confidence.HIGH: "🟢", Confidence.MEDIUM: "🟡", Confidence.LOW: "🔴"}
 MAX_LINE = 160
 
 
 def _one_line(text: str, limit: int = MAX_LINE) -> str:
-    text = " ".join(text.split())
+    text = scrub(" ".join(text.split()))
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
@@ -69,12 +70,27 @@ def to_text(diagnoses: list[Diagnosis], verbose: bool = False) -> str:
         out.append(f"[{i}] {lines[0]}")
         out += [f"    {line}" for line in lines[1:]]
         if verbose:
-            out += [f"    evidence: {e}" for e in d.evidence[1:]]
+            out += [f"    evidence: {scrub(e)}" for e in d.evidence[1:]]
             if d.related_failures:
                 out.append("    downstream: " + ", ".join(_short(r) for r in d.related_failures))
             if d.source == "agent":
                 out.append(f"    cost: {d.steps} steps, ${d.cost_usd:.4f}")
     return "\n".join(out)
+
+
+def _md(text: str) -> str:
+    """Make text from logs, tickets or a model inert in a pull request comment.
+
+    Logs, error messages and model answers can carry attacker-written text. In a comment posted by a
+    bot it must not become a link or image, raw HTML, or an @mention that notifies someone."""
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = text.replace("[", "\\[").replace("]", "\\]")
+    return text.replace("@", "@\u200b")
+
+
+def _code(text: str) -> str:
+    """Text for a one-line code span: a backtick inside it could end the span early."""
+    return _md(text).replace("`", "'")
 
 
 def to_markdown(diagnoses: list[Diagnosis]) -> str:
@@ -83,11 +99,11 @@ def to_markdown(diagnoses: list[Diagnosis]) -> str:
     out = ["### runtriage diagnosis"]
     for d in diagnoses:
         lines = brief_lines(d)
-        out.append(f"\n{ICON[d.confidence]} **{lines[0]}**")
-        out += [f"- {line}" for line in lines[1:]]
-        details = [f"- `{_one_line(e, 400)}`" for e in d.evidence]
+        out.append(f"\n{ICON[d.confidence]} **{_md(lines[0])}**")
+        out += [f"- {_md(line)}" for line in lines[1:]]
+        details = [f"- `{_code(_one_line(e, 400))}`" for e in d.evidence]
         if d.related_failures:
-            details.append("- downstream: " + ", ".join(_short(r) for r in d.related_failures))
+            details.append("- downstream: " + _md(", ".join(_short(r) for r in d.related_failures)))
         if details:
             out.append("\n<details><summary>Details</summary>\n")
             out += details
@@ -96,7 +112,7 @@ def to_markdown(diagnoses: list[Diagnosis]) -> str:
 
 
 def to_json(diagnoses: list[Diagnosis]) -> str:
-    return json.dumps([d.to_dict() for d in diagnoses], indent=2)
+    return json.dumps([scrub_value(d.to_dict()) for d in diagnoses], indent=2)
 
 
 def visible_words(diagnoses: list[Diagnosis]) -> int:

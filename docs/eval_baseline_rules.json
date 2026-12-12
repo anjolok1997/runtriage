@@ -1,0 +1,3024 @@
+{
+  "mode": "rules layer only, offline",
+  "summary": {
+    "cases": 48,
+    "labeled_roots": 47,
+    "diagnoses": 47,
+    "root_cause": {
+      "strict_accuracy": 0.6383,
+      "lenient_accuracy": 0.766,
+      "strict_in_taxonomy": 0.6818,
+      "lenient_in_taxonomy": 0.8182,
+      "abstained": 0.1489,
+      "missed": 0.0213,
+      "wrong": 0.0638,
+      "column_accuracy": 0.8182,
+      "misleading_token_hits": 3
+    },
+    "grouping": {
+      "cases_exact": 0.9583,
+      "multi_failure_cases_exact": 0.5,
+      "roots_hidden_by_grouping": 1,
+      "over_split_reports": 1,
+      "spurious_reports": 0,
+      "blast_precision": 0.9783,
+      "blast_recall": 1.0,
+      "reports_overclaiming_blast": 3,
+      "reports_counting_test_nodes": 11,
+      "reports_with_blast": 46
+    },
+    "calibration": {
+      "by_confidence": {
+        "high": {
+          "n": 30,
+          "right": 0.9,
+          "strict": 0.9,
+          "wrong": 0.1
+        },
+        "medium": {
+          "n": 4,
+          "right": 1.0,
+          "strict": 0.25,
+          "wrong": 0.0
+        },
+        "low": {
+          "n": 4,
+          "right": 1.0,
+          "strict": 0.0,
+          "wrong": 0.0
+        }
+      },
+      "ece_nominal_0.9_0.6_0.3": 0.1158,
+      "over_confident": 0.0851,
+      "under_confident": 0.0851,
+      "matches_label": 0.8298
+    },
+    "false_confident": {
+      "high_confidence_diagnoses": 30,
+      "high_and_wrong": 3,
+      "false_confident_rate": 0.1,
+      "share_of_wrong_that_were_high": 1.0,
+      "cases": [
+        "af_unique_violation_key_401",
+        "dg_keyerror_named_rate_limit",
+        "dg_typeerror_timeout_kwarg"
+      ]
+    },
+    "false_positives": {
+      "negative_cases": 4,
+      "cases_with_a_diagnosis": 0,
+      "rate": 0.0
+    },
+    "fix": {
+      "fixes_shown": 30,
+      "shown_on_labeled_roots": 30,
+      "useful_when_shown": 0.7333,
+      "shown_on_wrong_diagnosis": 3
+    },
+    "clarity": {
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "mean_visible_words_per_case": 54.0,
+      "reports_with_unknown_location": 1
+    },
+    "cost": {
+      "total_usd": 0.0,
+      "per_diagnosis_usd": 0.0,
+      "per_correct_root_usd": 0.0,
+      "diagnoses_needing_agent": 17,
+      "escalation_rate": 0.3617,
+      "worst_case_if_all_escalated_usd": 4.25,
+      "rules_ms_median": 0.036,
+      "rules_ms_max": 0.951
+    }
+  },
+  "results": [
+    {
+      "id": "af_sensor_timeout",
+      "source": "airflow",
+      "difficulty": "medium",
+      "tags": [
+        "ambiguous",
+        "cascade"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "timeout",
+          "model": "wait_for_partner_file",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "over",
+          "fix_shown": true,
+          "fix_hit": false,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "wait_for_partner_file",
+          "failure_type": "timeout",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 55,
+      "max_lines": 5,
+      "max_line_chars": 148,
+      "unknown_location": 0,
+      "text": "[1] timeout in wait_for_partner_file (high confidence, via rules)\n    `wait_for_partner_file` failed: timeout.\n    Evidence: wait_for_partner_file: AirflowSensorTimeout: Sensor has timed out; run duration of 3601.2 seconds exceeds the specified timeout of 3600.0.\n    Fix: The call did not finish in time. Check the remote service's status, then the timeout and retry settings.\n    Also explains 2 downstream failed or skipped step(s).",
+      "names_in_run": 3,
+      "rules_ms": 0.951,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_db_connection_refused",
+      "source": "airflow",
+      "difficulty": "easy",
+      "tags": [
+        "warehouse",
+        "cascade"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "connection_error",
+          "model": "load_warehouse",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "load_warehouse",
+          "failure_type": "connection_error",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 49,
+      "max_lines": 5,
+      "max_line_chars": 138,
+      "unknown_location": 0,
+      "text": "[1] connection_error in load_warehouse (high confidence, via rules)\n    `load_warehouse` failed: connection error.\n    Evidence: load_warehouse: OperationalError: connection to server at \"warehouse.internal\" (10.0.3.12), port 5432 failed: Connection refused\n    Fix: The step could not reach the remote service. Check its status, DNS and network access.\n    Also explains 2 downstream failed or skipped step(s).",
+      "names_in_run": 3,
+      "rules_ms": 0.177,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_sigkill_oom",
+      "source": "airflow",
+      "difficulty": "medium",
+      "tags": [
+        "resources",
+        "rules_gap",
+        "ambiguous"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "abstain",
+          "failure_type": "unknown",
+          "model": "transform_orders",
+          "column": null,
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "under",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "transform_orders",
+          "failure_type": "out_of_memory",
+          "in_taxonomy": true,
+          "best_verdict": "abstain",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 39,
+      "max_lines": 5,
+      "max_line_chars": 75,
+      "unknown_location": 0,
+      "text": "[1] unknown in transform_orders (low confidence, via rules)\n    `transform_orders` failed with an error the rules layer does not recognise.\n    Evidence: transform_orders: Task exited with return code Negsignal.SIGKILL\n    Symptom only, cause not confirmed.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.274,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_pod_oomkilled",
+      "source": "airflow",
+      "difficulty": "easy",
+      "tags": [
+        "resources"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "out_of_memory",
+          "model": "transform_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "transform_orders",
+          "failure_type": "out_of_memory",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 50,
+      "max_lines": 5,
+      "max_line_chars": 107,
+      "unknown_location": 0,
+      "text": "[1] out_of_memory in transform_orders (high confidence, via rules)\n    `transform_orders` failed: out of memory.\n    Evidence: transform_orders: AirflowException: Pod dbt-run-7f3a returned a non-zero exit code 137: OOMKilled\n    Fix: The step ran out of memory. Process the input in batches or give the step more memory.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.041,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_missing_column_cascade",
+      "source": "airflow",
+      "difficulty": "easy",
+      "tags": [
+        "warehouse",
+        "cascade"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "missing_column",
+          "model": "transform_orders",
+          "column": "order_total",
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": true,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "transform_orders",
+          "failure_type": "missing_column",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 49,
+      "max_lines": 5,
+      "max_line_chars": 130,
+      "unknown_location": 0,
+      "text": "[1] missing_column in transform_orders.order_total (high confidence, via rules)\n    `transform_orders` failed: missing column.\n    Evidence: transform_orders: UndefinedColumn: column \"order_total\" does not exist\n    Fix: Check whether the upstream source renamed or dropped `order_total`. If it was renamed, map the new name in the staging model.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.008,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_trigger_rule_all_done",
+      "source": "airflow",
+      "difficulty": "hard",
+      "tags": [
+        "multi_failure",
+        "grouping_risk"
+      ],
+      "expected_roots": 2,
+      "reports": 1,
+      "grouping_exact": false,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "timeout",
+          "model": "extract_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_orders",
+          "failure_type": "timeout",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 4,
+            "precision": 0.75,
+            "recall": 1.0,
+            "over": [
+              "cleanup_tmp"
+            ],
+            "tests_counted": 0
+          }
+        },
+        {
+          "origin": "cleanup_tmp",
+          "failure_type": "permission_denied",
+          "in_taxonomy": true,
+          "best_verdict": "missed",
+          "reports": 0,
+          "over_split": 0,
+          "hidden_by_grouping": true,
+          "blast": null
+        }
+      ],
+      "visible_words": 47,
+      "max_lines": 5,
+      "max_line_chars": 128,
+      "unknown_location": 0,
+      "text": "[1] timeout in extract_orders (high confidence, via rules)\n    `extract_orders` failed: timeout.\n    Evidence: extract_orders: ReadTimeout: HTTPSConnectionPool(host='api.shop.example', port=443): Read timed out. (read timeout=60)\n    Fix: The call did not finish in time. Check the remote service's status, then the timeout and retry settings.\n    Also explains 4 downstream failed or skipped step(s).",
+      "names_in_run": 5,
+      "rules_ms": 0.038,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_bash_exit_code_1",
+      "source": "airflow",
+      "difficulty": "hard",
+      "tags": [
+        "honest_unknown"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "unknown",
+          "model": "transform_orders",
+          "column": null,
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "transform_orders",
+          "failure_type": "unknown",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 45,
+      "max_lines": 5,
+      "max_line_chars": 111,
+      "unknown_location": 0,
+      "text": "[1] unknown in transform_orders (low confidence, via rules)\n    `transform_orders` failed with an error the rules layer does not recognise.\n    Evidence: transform_orders: AirflowException: Bash command failed. The command returned a non-zero exit code 1.\n    Symptom only, cause not confirmed.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.047,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_http_403",
+      "source": "airflow",
+      "difficulty": "medium",
+      "tags": [
+        "api",
+        "rules_gap",
+        "ambiguous"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "abstain",
+          "failure_type": "unknown",
+          "model": "extract_orders",
+          "column": null,
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "under",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_orders",
+          "failure_type": "permission_denied",
+          "in_taxonomy": true,
+          "best_verdict": "abstain",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 4,
+            "reported": 4,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 41,
+      "max_lines": 5,
+      "max_line_chars": 111,
+      "unknown_location": 0,
+      "text": "[1] unknown in extract_orders (low confidence, via rules)\n    `extract_orders` failed with an error the rules layer does not recognise.\n    Evidence: extract_orders: HTTPError: 403 Client Error: Forbidden for url: https://api.vendor.example/v1/exports\n    Symptom only, cause not confirmed.\n    Also explains 4 downstream failed or skipped step(s).",
+      "names_in_run": 5,
+      "rules_ms": 0.048,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_bigquery_quota",
+      "source": "airflow",
+      "difficulty": "medium",
+      "tags": [
+        "warehouse",
+        "fix_quality"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "rate_limited",
+          "model": "transform_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": false,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "transform_orders",
+          "failure_type": "rate_limited",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 58,
+      "max_lines": 5,
+      "max_line_chars": 140,
+      "unknown_location": 0,
+      "text": "[1] rate_limited in transform_orders (high confidence, via rules)\n    `transform_orders` failed: rate limited.\n    Evidence: transform_orders: Forbidden: 403 Quota exceeded: Your project exceeded quota for free query bytes scanned.\n    Fix: The API rejected the call for exceeding its rate limit. Retry with backoff, and check whether request volume or a shared quota changed.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.026,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_bigquery_location",
+      "source": "airflow",
+      "difficulty": "hard",
+      "tags": [
+        "warehouse",
+        "ambiguous",
+        "fix_quality"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "missing_relation",
+          "model": "transform_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "over",
+          "fix_shown": true,
+          "fix_hit": false,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "transform_orders",
+          "failure_type": "missing_relation",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 59,
+      "max_lines": 5,
+      "max_line_chars": 163,
+      "unknown_location": 0,
+      "text": "[1] missing_relation in transform_orders (high confidence, via rules)\n    `transform_orders` failed: missing relation.\n    Evidence: transform_orders: NotFound: 404 Not found: Table my-proj:analytics.orders_daily was not found in location EU\n    Fix: The table `my-proj:analytics.orders_daily` does not exist in the warehouse. Check that it was built, that the schema is right, and that the ingestion job ran.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.018,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_missing_column_named_timeout",
+      "source": "airflow",
+      "difficulty": "medium",
+      "tags": [
+        "misleading_token",
+        "warehouse"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "missing_column",
+          "model": "transform_orders",
+          "column": "retry_timeout",
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": true,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "transform_orders",
+          "failure_type": "missing_column",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 49,
+      "max_lines": 5,
+      "max_line_chars": 132,
+      "unknown_location": 0,
+      "text": "[1] missing_column in transform_orders.retry_timeout (high confidence, via rules)\n    `transform_orders` failed: missing column.\n    Evidence: transform_orders: UndefinedColumn: column \"retry_timeout\" does not exist\n    Fix: Check whether the upstream source renamed or dropped `retry_timeout`. If it was renamed, map the new name in the staging model.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.008,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "af_unique_violation_key_401",
+      "source": "airflow",
+      "difficulty": "hard",
+      "tags": [
+        "misleading_token",
+        "warehouse"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "wrong",
+          "failure_type": "auth_failed",
+          "model": "load_warehouse",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "over",
+          "fix_shown": true,
+          "fix_hit": false,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": true
+        }
+      ],
+      "roots": [
+        {
+          "origin": "load_warehouse",
+          "failure_type": "source_data_duplicates",
+          "in_taxonomy": true,
+          "best_verdict": "wrong",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 49,
+      "max_lines": 5,
+      "max_line_chars": 148,
+      "unknown_location": 0,
+      "text": "[1] auth_failed in load_warehouse (high confidence, via rules)\n    `load_warehouse` failed: auth failed.\n    Evidence: load_warehouse: UniqueViolation: duplicate key value violates unique constraint \"orders_pkey\" DETAIL: Key (order_id)=(401) already exists.\n    Fix: The credentials were rejected. Rotate or refresh the token or key this step uses.\n    Also explains 2 downstream failed or skipped step(s).",
+      "names_in_run": 3,
+      "rules_ms": 0.039,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_rate_limit",
+      "source": "dagster",
+      "difficulty": "easy",
+      "tags": [
+        "cascade",
+        "api"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "rate_limited",
+          "model": "raw_reviews",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "raw_reviews",
+          "failure_type": "rate_limited",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 55,
+      "max_lines": 5,
+      "max_line_chars": 140,
+      "unknown_location": 0,
+      "text": "[1] rate_limited in raw_reviews (high confidence, via rules)\n    `raw_reviews` failed: rate limited.\n    Evidence: raw_reviews: RateLimitError: HTTP 429 Too Many Requests: retry after 60 seconds\n    Fix: The API rejected the call for exceeding its rate limit. Retry with backoff, and check whether request volume or a shared quota changed.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.023,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_expired_token",
+      "source": "dagster",
+      "difficulty": "easy",
+      "tags": [
+        "cascade",
+        "api"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "auth_failed",
+          "model": "raw_reviews",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "raw_reviews",
+          "failure_type": "auth_failed",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 43,
+      "max_lines": 5,
+      "max_line_chars": 86,
+      "unknown_location": 0,
+      "text": "[1] auth_failed in raw_reviews (high confidence, via rules)\n    `raw_reviews` failed: auth failed.\n    Evidence: raw_reviews: AuthError: HTTP 401 Unauthorized: access token expired\n    Fix: The credentials were rejected. Rotate or refresh the token or key this step uses.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.025,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_renamed_field",
+      "source": "dagster",
+      "difficulty": "medium",
+      "tags": [
+        "cascade",
+        "symptom_downstream"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "right_symptom",
+          "failure_type": "bad_payload",
+          "model": "clean_reviews",
+          "column": "review_text",
+          "confidence": "medium",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": true,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "raw_reviews",
+          "failure_type": "bad_payload",
+          "in_taxonomy": true,
+          "best_verdict": "right_symptom",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 50,
+      "max_lines": 5,
+      "max_line_chars": 141,
+      "unknown_location": 0,
+      "text": "[1] bad_payload in clean_reviews.review_text (medium confidence, via rules)\n    `clean_reviews` failed: bad payload. The cause is probably upstream.\n    Evidence: clean_reviews: KeyError: 'review_text'\n    Symptom only, cause not confirmed. Start with: The input has no `review_text` field. Check whether the upstream source renamed or dropped it.\n    Also explains 2 downstream failed or skipped step(s).",
+      "names_in_run": 3,
+      "rules_ms": 0.028,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_empty_response",
+      "source": "dagster",
+      "difficulty": "hard",
+      "tags": [
+        "cascade",
+        "symptom_downstream"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "right_symptom",
+          "failure_type": "empty_input",
+          "model": "reviews_table",
+          "column": null,
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "raw_reviews",
+          "failure_type": "empty_input",
+          "in_taxonomy": true,
+          "best_verdict": "right_symptom",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 1,
+            "reported": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 59,
+      "max_lines": 5,
+      "max_line_chars": 130,
+      "unknown_location": 0,
+      "text": "[1] empty_input in reviews_table (low confidence, via rules)\n    `reviews_table` failed: empty input. The cause is probably upstream.\n    Evidence: reviews_table: ValueError: 0 rows to load into reviews_table; refusing to overwrite existing data\n    Symptom only, cause not confirmed. Start with: The step received nothing to process. Find the upstream step that produced no data.\n    Also explains 1 downstream failed or skipped step(s).",
+      "names_in_run": 2,
+      "rules_ms": 0.045,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_read_timeout",
+      "source": "dagster",
+      "difficulty": "easy",
+      "tags": [
+        "api"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "timeout",
+          "model": "extract_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_orders",
+          "failure_type": "timeout",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 47,
+      "max_lines": 5,
+      "max_line_chars": 128,
+      "unknown_location": 0,
+      "text": "[1] timeout in extract_orders (high confidence, via rules)\n    `extract_orders` failed: timeout.\n    Evidence: extract_orders: ReadTimeout: HTTPSConnectionPool(host='api.shop.example', port=443): Read timed out. (read timeout=30)\n    Fix: The call did not finish in time. Check the remote service's status, then the timeout and retry settings.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.037,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_oom",
+      "source": "dagster",
+      "difficulty": "easy",
+      "tags": [
+        "resources"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "out_of_memory",
+          "model": "orders_enriched",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "orders_enriched",
+          "failure_type": "out_of_memory",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 56,
+      "max_lines": 5,
+      "max_line_chars": 125,
+      "unknown_location": 0,
+      "text": "[1] out_of_memory in orders_enriched (high confidence, via rules)\n    `orders_enriched` failed: out of memory.\n    Evidence: orders_enriched: MemoryError: Unable to allocate 14.2 GiB for an array with shape (1900000000,) and data type int64\n    Fix: The step ran out of memory. Process the input in batches or give the step more memory.\n    Also explains 2 downstream failed or skipped step(s).",
+      "names_in_run": 3,
+      "rules_ms": 0.042,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_missing_table",
+      "source": "dagster",
+      "difficulty": "medium",
+      "tags": [
+        "warehouse"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "missing_relation",
+          "model": "orders_mart",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "orders_mart",
+          "failure_type": "missing_relation",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 1,
+            "reported": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 53,
+      "max_lines": 5,
+      "max_line_chars": 158,
+      "unknown_location": 0,
+      "text": "[1] missing_relation in orders_mart (high confidence, via rules)\n    `orders_mart` failed: missing relation.\n    Evidence: orders_mart: UndefinedTable: relation \"analytics.orders_enriched\" does not exist\n    Fix: The table `analytics.orders_enriched` does not exist in the warehouse. Check that it was built, that the schema is right, and that the ingestion job ran.\n    Also explains 1 downstream failed or skipped step(s).",
+      "names_in_run": 2,
+      "rules_ms": 0.015,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_snowflake_not_authorized",
+      "source": "dagster",
+      "difficulty": "hard",
+      "tags": [
+        "warehouse",
+        "ambiguous"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "abstain",
+          "failure_type": "unknown",
+          "model": "orders_enriched",
+          "column": null,
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "orders_enriched",
+          "failure_type": "missing_relation",
+          "in_taxonomy": true,
+          "best_verdict": "abstain",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 47,
+      "max_lines": 5,
+      "max_line_chars": 137,
+      "unknown_location": 0,
+      "text": "[1] unknown in orders_enriched (low confidence, via rules)\n    `orders_enriched` failed with an error the rules layer does not recognise.\n    Evidence: orders_enriched: ProgrammingError: 002003 (42S02): SQL compilation error: Object 'RAW.ORDERS' does not exist or not authorized.\n    Symptom only, cause not confirmed.\n    Also explains 2 downstream failed or skipped step(s).",
+      "names_in_run": 3,
+      "rules_ms": 0.055,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_keyerror_named_rate_limit",
+      "source": "dagster",
+      "difficulty": "hard",
+      "tags": [
+        "misleading_token",
+        "symptom_downstream"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "wrong",
+          "failure_type": "rate_limited",
+          "model": "orders_enriched",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "over",
+          "fix_shown": true,
+          "fix_hit": false,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": true
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_fx_rates",
+          "failure_type": "bad_payload",
+          "in_taxonomy": true,
+          "best_verdict": "wrong",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 47,
+      "max_lines": 5,
+      "max_line_chars": 140,
+      "unknown_location": 0,
+      "text": "[1] rate_limited in orders_enriched (high confidence, via rules)\n    `orders_enriched` failed: rate limited.\n    Evidence: orders_enriched: KeyError: 'rate_limit'\n    Fix: The API rejected the call for exceeding its rate limit. Retry with backoff, and check whether request volume or a shared quota changed.\n    Also explains 2 downstream failed or skipped step(s).",
+      "names_in_run": 3,
+      "rules_ms": 0.019,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_typeerror_timeout_kwarg",
+      "source": "dagster",
+      "difficulty": "hard",
+      "tags": [
+        "misleading_token",
+        "taxonomy_gap"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "wrong",
+          "failure_type": "timeout",
+          "model": "extract_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": false,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": true
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_orders",
+          "failure_type": "code_error",
+          "in_taxonomy": false,
+          "best_verdict": "wrong",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 47,
+      "max_lines": 5,
+      "max_line_chars": 109,
+      "unknown_location": 0,
+      "text": "[1] timeout in extract_orders (high confidence, via rules)\n    `extract_orders` failed: timeout.\n    Evidence: extract_orders: TypeError: __init__() got an unexpected keyword argument 'timeout'\n    Fix: The call did not finish in time. Check the remote service's status, then the timeout and retry settings.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.031,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_parallel_failures",
+      "source": "dagster",
+      "difficulty": "hard",
+      "tags": [
+        "multi_failure",
+        "cascade"
+      ],
+      "expected_roots": 2,
+      "reports": 2,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "timeout",
+          "model": "extract_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        },
+        {
+          "index": 1,
+          "root": 1,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "auth_failed",
+          "model": "extract_customers",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_orders",
+          "failure_type": "timeout",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 4,
+            "precision": 0.75,
+            "recall": 1.0,
+            "over": [
+              "customer_segments"
+            ],
+            "tests_counted": 0
+          }
+        },
+        {
+          "origin": "extract_customers",
+          "failure_type": "auth_failed",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 4,
+            "reported": 4,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 89,
+      "max_lines": 5,
+      "max_line_chars": 128,
+      "unknown_location": 0,
+      "text": "[1] timeout in extract_orders (high confidence, via rules)\n    `extract_orders` failed: timeout.\n    Evidence: extract_orders: ReadTimeout: HTTPSConnectionPool(host='api.shop.example', port=443): Read timed out. (read timeout=30)\n    Fix: The call did not finish in time. Check the remote service's status, then the timeout and retry settings.\n    Also explains 4 downstream failed or skipped step(s).\n[2] auth_failed in extract_customers (high confidence, via rules)\n    `extract_customers` failed: auth failed.\n    Evidence: extract_customers: AuthError: HTTP 401 Unauthorized: invalid credentials\n    Fix: The credentials were rejected. Rotate or refresh the token or key this step uses.\n    Also explains 4 downstream failed or skipped step(s).",
+      "names_in_run": 6,
+      "rules_ms": 0.06,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_sibling_failures_one_cause",
+      "source": "dagster",
+      "difficulty": "hard",
+      "tags": [
+        "multi_failure",
+        "one_cause"
+      ],
+      "expected_roots": 1,
+      "reports": 2,
+      "grouping_exact": false,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "right_symptom",
+          "failure_type": "bad_payload",
+          "model": "parse_clicks",
+          "column": "event_ts",
+          "confidence": "medium",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": true,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        },
+        {
+          "index": 1,
+          "root": 0,
+          "spurious": false,
+          "verdict": "right_symptom",
+          "failure_type": "bad_payload",
+          "model": "parse_views",
+          "column": "event_ts",
+          "confidence": "medium",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": true,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "raw_events",
+          "failure_type": "bad_payload",
+          "in_taxonomy": true,
+          "best_verdict": "right_symptom",
+          "reports": 2,
+          "over_split": 1,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 1,
+            "reported": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 100,
+      "max_lines": 5,
+      "max_line_chars": 138,
+      "unknown_location": 0,
+      "text": "[1] bad_payload in parse_clicks.event_ts (medium confidence, via rules)\n    `parse_clicks` failed: bad payload. The cause is probably upstream.\n    Evidence: parse_clicks: KeyError: 'event_ts'\n    Symptom only, cause not confirmed. Start with: The input has no `event_ts` field. Check whether the upstream source renamed or dropped it.\n    Also explains 1 downstream failed or skipped step(s).\n[2] bad_payload in parse_views.event_ts (medium confidence, via rules)\n    `parse_views` failed: bad payload. The cause is probably upstream.\n    Evidence: parse_views: KeyError: 'event_ts'\n    Symptom only, cause not confirmed. Start with: The input has no `event_ts` field. Check whether the upstream source renamed or dropped it.\n    Also explains 1 downstream failed or skipped step(s).",
+      "names_in_run": 3,
+      "rules_ms": 0.052,
+      "escalated": 2,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_zero_division",
+      "source": "dagster",
+      "difficulty": "hard",
+      "tags": [
+        "honest_unknown"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "unknown",
+          "model": "orders_mart",
+          "column": null,
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "orders_mart",
+          "failure_type": "unknown",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 1,
+            "reported": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 38,
+      "max_lines": 5,
+      "max_line_chars": 70,
+      "unknown_location": 0,
+      "text": "[1] unknown in orders_mart (low confidence, via rules)\n    `orders_mart` failed with an error the rules layer does not recognise.\n    Evidence: orders_mart: ZeroDivisionError: float division by zero\n    Symptom only, cause not confirmed.\n    Also explains 1 downstream failed or skipped step(s).",
+      "names_in_run": 2,
+      "rules_ms": 0.033,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_connection_refused",
+      "source": "dagster",
+      "difficulty": "easy",
+      "tags": [
+        "api"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "connection_error",
+          "model": "extract_fx_rates",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_fx_rates",
+          "failure_type": "connection_error",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 49,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] connection_error in extract_fx_rates (high confidence, via rules)\n    `extract_fx_rates` failed: connection error.\n    Evidence: extract_fx_rates: ConnectionError: HTTPSConnectionPool(host='api.fx.example', port=443): Max retries exceeded with url: /v1/latest (Caused by NewConnectionErro\u2026\n    Fix: The step could not reach the remote service. Check its status, DNS and network access.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.064,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_retries_exhausted_429",
+      "source": "dagster",
+      "difficulty": "medium",
+      "tags": [
+        "api",
+        "misleading_token"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "rate_limited",
+          "model": "extract_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_orders",
+          "failure_type": "rate_limited",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 57,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] rate_limited in extract_orders (high confidence, via rules)\n    `extract_orders` failed: rate limited.\n    Evidence: extract_orders: RetryError: HTTPSConnectionPool(host='api.shop.example', port=443): Max retries exceeded with url: /v1/orders?page=41 (Caused by ResponseError(\u2026\n    Fix: The API rejected the call for exceeding its rate limit. Retry with backoff, and check whether request volume or a shared quota changed.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.04,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_cert_expired",
+      "source": "dagster",
+      "difficulty": "hard",
+      "tags": [
+        "api",
+        "ambiguous",
+        "fix_quality"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "connection_error",
+          "model": "extract_customers",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": false,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_customers",
+          "failure_type": "connection_error",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 4,
+            "reported": 4,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 49,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] connection_error in extract_customers (high confidence, via rules)\n    `extract_customers` failed: connection error.\n    Evidence: extract_customers: SSLError: HTTPSConnectionPool(host='partner.example', port=443): Max retries exceeded with url: /v2/export (Caused by SSLError(SSLCertVerifi\u2026\n    Fix: The step could not reach the remote service. Check its status, DNS and network access.\n    Also explains 4 downstream failed or skipped step(s).",
+      "names_in_run": 5,
+      "rules_ms": 0.072,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_disk_full",
+      "source": "dagster",
+      "difficulty": "easy",
+      "tags": [
+        "resources",
+        "taxonomy_gap",
+        "rules_gap"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "abstain",
+          "failure_type": "unknown",
+          "model": "orders_enriched",
+          "column": null,
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "under",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "orders_enriched",
+          "failure_type": "disk_full",
+          "in_taxonomy": false,
+          "best_verdict": "abstain",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 42,
+      "max_lines": 5,
+      "max_line_chars": 110,
+      "unknown_location": 0,
+      "text": "[1] unknown in orders_enriched (low confidence, via rules)\n    `orders_enriched` failed with an error the rules layer does not recognise.\n    Evidence: orders_enriched: OSError: [Errno 28] No space left on device: '/tmp/dagster/storage/orders_enriched'\n    Symptom only, cause not confirmed.\n    Also explains 2 downstream failed or skipped step(s).",
+      "names_in_run": 3,
+      "rules_ms": 0.046,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "dg_html_instead_of_json",
+      "source": "dagster",
+      "difficulty": "medium",
+      "tags": [
+        "api",
+        "ambiguous"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "bad_payload",
+          "model": "extract_fx_rates",
+          "column": null,
+          "confidence": "medium",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "extract_fx_rates",
+          "failure_type": "bad_payload",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 3,
+            "reported": 3,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 56,
+      "max_lines": 5,
+      "max_line_chars": 127,
+      "unknown_location": 0,
+      "text": "[1] bad_payload in extract_fx_rates (medium confidence, via rules)\n    `extract_fx_rates` failed: bad payload. The cause is probably upstream.\n    Evidence: extract_fx_rates: JSONDecodeError: Expecting value: line 1 column 1 (char 0)\n    Symptom only, cause not confirmed. Start with: The input was not valid JSON. Inspect the raw response from the upstream source.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.036,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_renamed_column",
+      "source": "dbt",
+      "difficulty": "easy",
+      "tags": [
+        "cascade",
+        "warehouse"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "missing_column",
+          "model": "stg_orders",
+          "column": "customer_id",
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": true,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "stg_orders",
+          "failure_type": "missing_column",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 9
+          }
+        }
+      ],
+      "visible_words": 59,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] missing_column in stg_orders.customer_id (high confidence, via rules)\n    `stg_orders` failed: missing column.\n    Evidence: model.shop.stg_orders: Runtime Error in model stg_orders (models/staging/stg_orders.sql) Binder Error: Referenced column \"customer_id\" not found in FROM clause\u2026\n    Fix: Check whether the upstream source renamed or dropped `customer_id`. If it was renamed, map the new name in the staging model.\n    Also explains 11 downstream failed or skipped step(s).",
+      "names_in_run": 12,
+      "rules_ms": 0.009,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_null_ids",
+      "source": "dbt",
+      "difficulty": "medium",
+      "tags": [
+        "symptom_downstream",
+        "data"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "right_symptom",
+          "failure_type": "source_data_nulls",
+          "model": "stg_customers",
+          "column": "customer_id",
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": true,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "raw_customers",
+          "failure_type": "source_data_nulls",
+          "in_taxonomy": true,
+          "best_verdict": "right_symptom",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 1,
+            "reported": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 2
+          }
+        }
+      ],
+      "visible_words": 48,
+      "max_lines": 5,
+      "max_line_chars": 156,
+      "unknown_location": 0,
+      "text": "[1] source_data_nulls in stg_customers.customer_id (low confidence, via rules)\n    Test `not_null_stg_customers_customer_id` found 3 rows with null values in `stg_customers.customer_id`. The cause is probably upstream; needs investigation.\n    Evidence: test.shop.not_null_stg_customers_customer_id.7a78f17571: Got 3 results, configured to fail if != 0\n    Symptom only, cause not confirmed.\n    Also explains 3 downstream failed or skipped step(s).",
+      "names_in_run": 4,
+      "rules_ms": 0.005,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_duplicate_customers",
+      "source": "dbt",
+      "difficulty": "medium",
+      "tags": [
+        "symptom_downstream",
+        "data",
+        "cascade"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "right_symptom",
+          "failure_type": "source_data_duplicates",
+          "model": "stg_customers",
+          "column": "customer_id",
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": true,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "raw_customers",
+          "failure_type": "source_data_duplicates",
+          "in_taxonomy": true,
+          "best_verdict": "right_symptom",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 0,
+            "reported": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 1
+          }
+        }
+      ],
+      "visible_words": 48,
+      "max_lines": 5,
+      "max_line_chars": 159,
+      "unknown_location": 0,
+      "text": "[1] source_data_duplicates in stg_customers.customer_id (low confidence, via rules)\n    Test `unique_stg_customers_customer_id` found 5 rows with duplicate values in `stg_customers.customer_id`. The cause is probably upstream; needs investigation.\n    Evidence: test.shop.unique_stg_customers_customer_id.65ecae4459: Got 5 results, configured to fail if != 0\n    Symptom only, cause not confirmed.\n    Also explains 1 downstream failed or skipped step(s).",
+      "names_in_run": 2,
+      "rules_ms": 0.004,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_text_in_amount",
+      "source": "dbt",
+      "difficulty": "easy",
+      "tags": [
+        "cascade",
+        "data"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "type_mismatch",
+          "model": "stg_payments",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": false,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "stg_payments",
+          "failure_type": "type_mismatch",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 6
+          }
+        }
+      ],
+      "visible_words": 65,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] type_mismatch in stg_payments (high confidence, via rules)\n    `stg_payments` failed: type mismatch.\n    Evidence: model.shop.stg_payments: Runtime Error in model stg_payments (models/staging/stg_payments.sql) Conversion Error: Could not convert string 'N/A' to INT32 LINE 5\u2026\n    Fix: A value could not be converted to INT32. Look for unexpected values such as 'N/A' in the source column and use try_cast or clean them upstream.\n    Also explains 8 downstream failed or skipped step(s).",
+      "names_in_run": 9,
+      "rules_ms": 0.03,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_broken_ref",
+      "source": "dbt",
+      "difficulty": "easy",
+      "tags": [
+        "parse_error"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "missing_relation",
+          "model": "orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "orders",
+          "failure_type": "missing_relation",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 0,
+            "reported": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 57,
+      "max_lines": 4,
+      "max_line_chars": 144,
+      "unknown_location": 0,
+      "text": "[1] missing_relation in orders (high confidence, via rules)\n    dbt failed before running any model: missing relation.\n    Evidence: Compilation Error Model 'model.shop.orders' (models/marts/orders.sql) depends on a node named 'stg_payments' which was not found\n    Fix: No model called `stg_payments` exists any more. Check for a renamed or deleted file and update the ref() calls that still use the old name.",
+      "names_in_run": 0,
+      "rules_ms": 0.08,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_filter_change",
+      "source": "dbt",
+      "difficulty": "hard",
+      "tags": [
+        "honest_unknown",
+        "needs_git"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "abstain",
+          "failure_type": "test_failure",
+          "model": "assert_no_orders_dropped",
+          "column": null,
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "stg_orders",
+          "failure_type": "logic_change",
+          "in_taxonomy": true,
+          "best_verdict": "abstain",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 0,
+            "reported": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 34,
+      "max_lines": 4,
+      "max_line_chars": 97,
+      "unknown_location": 0,
+      "text": "[1] test_failure in assert_no_orders_dropped (low confidence, via rules)\n    Test `assert_no_orders_dropped` failed (1 rows). The cause is not known yet.\n    Evidence: test.shop.assert_no_orders_dropped.695951da26: Got 1 result, configured to fail if != 0\n    Symptom only, cause not confirmed.",
+      "names_in_run": 1,
+      "rules_ms": 0.004,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_new_status_value",
+      "source": "dbt",
+      "difficulty": "medium",
+      "tags": [
+        "data",
+        "taxonomy_gap",
+        "symptom_downstream"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "abstain",
+          "failure_type": "test_failure",
+          "model": "stg_orders",
+          "column": "status",
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "raw_orders",
+          "failure_type": "source_data_new_values",
+          "in_taxonomy": false,
+          "best_verdict": "abstain",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 5
+          }
+        }
+      ],
+      "visible_words": 42,
+      "max_lines": 5,
+      "max_line_chars": 146,
+      "unknown_location": 0,
+      "text": "[1] test_failure in stg_orders.status (low confidence, via rules)\n    Test `accepted_values_stg_orders_status__placed__shipped__completed__returned` failed (14 rows). The cause is not known yet.\n    Evidence: test.shop.accepted_values_stg_orders_status__placed__shipped__completed__returned.7c9e0be389: Got 14 results, configured to fail if != 0\n    Symptom only, cause not confirmed.\n    Also explains 7 downstream failed or skipped step(s).",
+      "names_in_run": 8,
+      "rules_ms": 0.004,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_bigquery_access_denied",
+      "source": "dbt",
+      "difficulty": "medium",
+      "tags": [
+        "warehouse",
+        "ambiguous"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "permission_denied",
+          "model": "stg_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "stg_orders",
+          "failure_type": "permission_denied",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 9
+          }
+        }
+      ],
+      "visible_words": 53,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] permission_denied in stg_orders (high confidence, via rules)\n    `stg_orders` failed: permission denied.\n    Evidence: model.shop.stg_orders: Database Error in model stg_orders (models/staging/stg_orders.sql) Access Denied: Table my-proj:raw.raw_orders: User does not have permi\u2026\n    Fix: The pipeline's user lacks access to an object. Check grants for the role it runs as.\n    Also explains 11 downstream failed or skipped step(s).",
+      "names_in_run": 12,
+      "rules_ms": 0.04,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_sql_syntax_error",
+      "source": "dbt",
+      "difficulty": "easy",
+      "tags": [
+        "rules_gap",
+        "cascade"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "abstain",
+          "failure_type": "unknown",
+          "model": "stg_payments",
+          "column": null,
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "under",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "stg_payments",
+          "failure_type": "compilation_error",
+          "in_taxonomy": true,
+          "best_verdict": "abstain",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 6
+          }
+        }
+      ],
+      "visible_words": 51,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] unknown in stg_payments (low confidence, via rules)\n    `stg_payments` failed with an error the rules layer does not recognise.\n    Evidence: model.shop.stg_payments: Runtime Error in model stg_payments (models/staging/stg_payments.sql) Parser Error: syntax error at or near \"form\" LINE 7: form main.r\u2026\n    Symptom only, cause not confirmed.\n    Also explains 8 downstream failed or skipped step(s).",
+      "names_in_run": 9,
+      "rules_ms": 0.077,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_two_independent_roots",
+      "source": "dbt",
+      "difficulty": "hard",
+      "tags": [
+        "multi_failure",
+        "cascade"
+      ],
+      "expected_roots": 2,
+      "reports": 2,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "type_mismatch",
+          "model": "stg_payments",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": false,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        },
+        {
+          "index": 1,
+          "root": 1,
+          "spurious": false,
+          "verdict": "right_symptom",
+          "failure_type": "source_data_nulls",
+          "model": "stg_customers",
+          "column": "customer_id",
+          "confidence": "low",
+          "source": "rules",
+          "needs_agent": true,
+          "confidence_vs_label": "ok",
+          "fix_shown": false,
+          "fix_hit": null,
+          "column_ok": true,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "stg_payments",
+          "failure_type": "type_mismatch",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 6
+          }
+        },
+        {
+          "origin": "raw_customers",
+          "failure_type": "source_data_nulls",
+          "in_taxonomy": true,
+          "best_verdict": "right_symptom",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 1,
+            "reported": 2,
+            "precision": 0.5,
+            "recall": 1.0,
+            "over": [
+              "orders"
+            ],
+            "tests_counted": 6
+          }
+        }
+      ],
+      "visible_words": 113,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] type_mismatch in stg_payments (high confidence, via rules)\n    `stg_payments` failed: type mismatch.\n    Evidence: model.shop.stg_payments: Runtime Error in model stg_payments (models/staging/stg_payments.sql) Conversion Error: Could not convert string 'N/A' to INT32 LINE 5\u2026\n    Fix: A value could not be converted to INT32. Look for unexpected values such as 'N/A' in the source column and use try_cast or clean them upstream.\n    Also explains 8 downstream failed or skipped step(s).\n[2] source_data_nulls in stg_customers.customer_id (low confidence, via rules)\n    Test `not_null_stg_customers_customer_id` found 3 rows with null values in `stg_customers.customer_id`. The cause is probably upstream; needs investigation.\n    Evidence: test.shop.not_null_stg_customers_customer_id.7a78f17571: Got 3 results, configured to fail if != 0\n    Symptom only, cause not confirmed.\n    Also explains 8 downstream failed or skipped step(s).",
+      "names_in_run": 10,
+      "rules_ms": 0.031,
+      "escalated": 1,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_stale_results_then_parse_error",
+      "source": "dbt",
+      "difficulty": "hard",
+      "tags": [
+        "parse_error",
+        "stale"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "missing_relation",
+          "model": "orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "orders",
+          "failure_type": "missing_relation",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 0,
+            "reported": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 57,
+      "max_lines": 4,
+      "max_line_chars": 146,
+      "unknown_location": 0,
+      "text": "[1] missing_relation in orders (high confidence, via rules)\n    dbt failed before running any model: missing relation.\n    Evidence: Compilation Error Model 'model.shop.orders' (models/marts/orders.sql) depends on a node named 'stg_payment_v2' which was not found\n    Fix: No model called `stg_payment_v2` exists any more. Check for a renamed or deleted file and update the ref() calls that still use the old name.",
+      "names_in_run": 12,
+      "rules_ms": 0.019,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_warehouse_statement_timeout",
+      "source": "dbt",
+      "difficulty": "medium",
+      "tags": [
+        "warehouse",
+        "fix_quality",
+        "cascade"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "timeout",
+          "model": "orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": false,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "orders",
+          "failure_type": "timeout",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 1,
+            "reported": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 4
+          }
+        }
+      ],
+      "visible_words": 57,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] timeout in orders (high confidence, via rules)\n    `orders` failed: timeout.\n    Evidence: model.shop.orders: Database Error in model orders (models/marts/orders.sql) 000630 (57014): Statement reached its statement or warehouse timeout of 3600 second\u2026\n    Fix: The call did not finish in time. Check the remote service's status, then the timeout and retry settings.\n    Also explains 5 downstream failed or skipped step(s).",
+      "names_in_run": 6,
+      "rules_ms": 0.056,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_connection_refused_at_start",
+      "source": "dbt",
+      "difficulty": "easy",
+      "tags": [
+        "parse_error",
+        "warehouse"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "connection_error",
+          "model": null,
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": null,
+          "failure_type": "connection_error",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 0,
+            "reported": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 0
+          }
+        }
+      ],
+      "visible_words": 54,
+      "max_lines": 4,
+      "max_line_chars": 170,
+      "unknown_location": 1,
+      "text": "[1] connection_error in unknown location (high confidence, via rules)\n    dbt failed before running any model: connection error.\n    Evidence: Encountered an error: Runtime Error Database error while listing schemas in database \"analytics\" Database Error connection to server at \"db.internal\" (10.0.3.1\u2026\n    Fix: The step could not reach the remote service. Check its status, DNS and network access.",
+      "names_in_run": 0,
+      "rules_ms": 0.071,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "db_missing_seed_table",
+      "source": "dbt",
+      "difficulty": "easy",
+      "tags": [
+        "cascade",
+        "warehouse"
+      ],
+      "expected_roots": 1,
+      "reports": 1,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [
+        {
+          "index": 0,
+          "root": 0,
+          "spurious": false,
+          "verdict": "correct",
+          "failure_type": "missing_relation",
+          "model": "stg_orders",
+          "column": null,
+          "confidence": "high",
+          "source": "rules",
+          "needs_agent": false,
+          "confidence_vs_label": "ok",
+          "fix_shown": true,
+          "fix_hit": true,
+          "column_ok": null,
+          "cost_usd": 0.0,
+          "steps": 0,
+          "must_not_be_hit": false
+        }
+      ],
+      "roots": [
+        {
+          "origin": "stg_orders",
+          "failure_type": "missing_relation",
+          "in_taxonomy": true,
+          "best_verdict": "correct",
+          "reports": 1,
+          "over_split": 0,
+          "hidden_by_grouping": false,
+          "blast": {
+            "expected": 2,
+            "reported": 2,
+            "precision": 1.0,
+            "recall": 1.0,
+            "over": [],
+            "tests_counted": 9
+          }
+        }
+      ],
+      "visible_words": 65,
+      "max_lines": 5,
+      "max_line_chars": 170,
+      "unknown_location": 0,
+      "text": "[1] missing_relation in stg_orders (high confidence, via rules)\n    `stg_orders` failed: missing relation.\n    Evidence: model.shop.stg_orders: Runtime Error in model stg_orders (models/staging/stg_orders.sql) Catalog Error: Table with name raw_orders does not exist! Did you mean\u2026\n    Fix: The table `raw_orders` does not exist in the warehouse. Check that it was built, that the schema is right, and that the ingestion job ran.\n    Also explains 11 downstream failed or skipped step(s).",
+      "names_in_run": 12,
+      "rules_ms": 0.021,
+      "escalated": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "neg_dagster_green_run",
+      "source": "dagster",
+      "difficulty": "easy",
+      "tags": [
+        "no_failure"
+      ],
+      "expected_roots": 0,
+      "reports": 0,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [],
+      "roots": [],
+      "visible_words": 0,
+      "max_lines": 0,
+      "max_line_chars": 0,
+      "unknown_location": 0,
+      "text": "No failures found in the last run.",
+      "names_in_run": 0,
+      "rules_ms": 0.001,
+      "escalated": 0,
+      "cost_usd": 0
+    },
+    {
+      "id": "neg_airflow_branch_skipped",
+      "source": "airflow",
+      "difficulty": "medium",
+      "tags": [
+        "no_failure"
+      ],
+      "expected_roots": 0,
+      "reports": 0,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [],
+      "roots": [],
+      "visible_words": 0,
+      "max_lines": 0,
+      "max_line_chars": 0,
+      "unknown_location": 0,
+      "text": "No failures found in the last run.",
+      "names_in_run": 2,
+      "rules_ms": 0.001,
+      "escalated": 0,
+      "cost_usd": 0
+    },
+    {
+      "id": "neg_dbt_green_build",
+      "source": "dbt",
+      "difficulty": "easy",
+      "tags": [
+        "no_failure"
+      ],
+      "expected_roots": 0,
+      "reports": 0,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [],
+      "roots": [],
+      "visible_words": 0,
+      "max_lines": 0,
+      "max_line_chars": 0,
+      "unknown_location": 0,
+      "text": "No failures found in the last run.",
+      "names_in_run": 0,
+      "rules_ms": 0.001,
+      "escalated": 0,
+      "cost_usd": 0
+    },
+    {
+      "id": "neg_dbt_warn_only",
+      "source": "dbt",
+      "difficulty": "medium",
+      "tags": [
+        "no_failure"
+      ],
+      "expected_roots": 0,
+      "reports": 0,
+      "grouping_exact": true,
+      "spurious": 0,
+      "items": [],
+      "roots": [],
+      "visible_words": 0,
+      "max_lines": 0,
+      "max_line_chars": 0,
+      "unknown_location": 0,
+      "text": "No failures found in the last run.",
+      "names_in_run": 1,
+      "rules_ms": 0.001,
+      "escalated": 0,
+      "cost_usd": 0
+    }
+  ]
+}

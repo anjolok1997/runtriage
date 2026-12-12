@@ -25,12 +25,13 @@ from typing import Any, Callable
 
 from .guardrails import check_read_only_sql
 from .models import Confidence, Diagnosis, FailureType
+from .state import atomic_write_text, read_json
 
 MIN_HISTORY = 3  # runs to record before a comparison means anything
 WINDOW = 14  # recent runs that make up the everyday baseline
 WINDOW_WEEKS = 8  # how far back same-weekday values count
-IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-TABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
+TABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?\Z")
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 QueryFn = Callable[[str], list[dict[Any, Any]]]
@@ -267,18 +268,19 @@ def baselines_pending(checks: list[AnomalyCheck], history: dict[str, list[float]
 
 
 def load_checks(path: str | Path) -> list[AnomalyCheck]:
-    return [AnomalyCheck(**c) for c in json.loads(Path(path).read_text()).get("checks", [])]
+    try:
+        data = json.loads(Path(path).read_text())
+        return [AnomalyCheck(**c) for c in data.get("checks", [])]
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        raise CheckError(f"checks config {path} is not usable: {e}") from e
 
 
 def load_history(path: str | Path) -> dict[str, list[float]]:
-    path = Path(path)
-    return json.loads(path.read_text()) if path.exists() else {}
+    return read_json(path, {})
 
 
 def save_history(history: dict[str, list[float]], path: str | Path, keep: int = 90) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({k: v[-keep:] for k, v in history.items()}, indent=2))
+    atomic_write_text(path, json.dumps({k: v[-keep:] for k, v in history.items()}, indent=2))
 
 
 def diagnoses_from_anomalies(anomalies: list[Anomaly]) -> list[Diagnosis]:

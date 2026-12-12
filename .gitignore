@@ -16,3 +16,4 @@ run.json
 runtriage-v0.1.zip
 .venv/
 .runtriage/
+.coverage

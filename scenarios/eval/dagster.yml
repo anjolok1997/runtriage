@@ -1,0 +1,379 @@
+dags:
+  reviews:
+    raw_reviews: []
+    clean_reviews: [raw_reviews]
+    reviews_table: [clean_reviews]
+    daily_summary: [reviews_table]
+  orders:
+    extract_orders: []
+    extract_customers: []
+    extract_fx_rates: []
+    orders_enriched: [extract_orders, extract_customers, extract_fx_rates]
+    orders_mart: [orders_enriched]
+    customer_segments: [extract_customers]
+    revenue_dashboard_refresh: [orders_mart]
+  events:
+    raw_events: []
+    parse_clicks: [raw_events]
+    parse_views: [raw_events]
+    sessions: [parse_clicks, parse_views]
+
+cases:
+  - id: dg_rate_limit
+    source: dagster
+    difficulty: easy
+    tags: [cascade, api]
+    realism: observed
+    description: The reviews API answers 429 on the first call; three assets are skipped.
+    dag: reviews
+    failed:
+      raw_reviews: {etype: RateLimitError, err: "HTTP 429 Too Many Requests: retry after 60 seconds"}
+    expected:
+      roots:
+        - origin: raw_reviews
+          failure_type: rate_limited
+          confidence: high
+          downstream: [clean_reviews, reviews_table, daily_summary]
+          fix_any: [backoff, retry]
+
+  - id: dg_expired_token
+    source: dagster
+    difficulty: easy
+    tags: [cascade, api]
+    realism: observed
+    description: The access token for the reviews API expired.
+    dag: reviews
+    failed:
+      raw_reviews: {etype: AuthError, err: "HTTP 401 Unauthorized: access token expired"}
+    expected:
+      roots:
+        - origin: raw_reviews
+          failure_type: auth_failed
+          confidence: high
+          downstream: [clean_reviews, reviews_table, daily_summary]
+          fix_any: [rotate, refresh, token, credential]
+
+  - id: dg_renamed_field
+    source: dagster
+    difficulty: medium
+    tags: [cascade, symptom_downstream]
+    realism: observed
+    description: The vendor renamed review_text to body. The step that fails is one hop downstream of the cause.
+    dag: reviews
+    failed:
+      clean_reviews: {etype: KeyError, err: "'review_text'", loc: "demo_dagster/pipeline.py:16"}
+    expected:
+      roots:
+        - origin: raw_reviews
+          observed_at: clean_reviews
+          failure_type: bad_payload
+          column: review_text
+          confidence: medium
+          downstream: [reviews_table, daily_summary]
+          fix_any: [renamed, upstream, review_text, dropped]
+
+  - id: dg_empty_response
+    source: dagster
+    difficulty: hard
+    tags: [cascade, symptom_downstream]
+    realism: observed
+    description: The API answered 200 with no data. Two assets succeeded before a guard refused to load nothing.
+    dag: reviews
+    failed:
+      reviews_table: {etype: ValueError, err: "0 rows to load into reviews_table; refusing to overwrite existing data"}
+    expected:
+      roots:
+        - origin: raw_reviews
+          observed_at: reviews_table
+          failure_type: empty_input
+          confidence: low
+          downstream: [daily_summary]
+          fix_any: [upstream, produced no data, empty]
+
+  - id: dg_read_timeout
+    source: dagster
+    difficulty: easy
+    tags: [api]
+    realism: modelled
+    description: One of three extracts times out reading from a vendor API.
+    dag: orders
+    failed:
+      extract_orders:
+        etype: ReadTimeout
+        err: "HTTPSConnectionPool(host='api.shop.example', port=443): Read timed out. (read timeout=30)"
+    expected:
+      roots:
+        - origin: extract_orders
+          failure_type: timeout
+          confidence: [medium, high]
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
+          fix_any: [timeout, retry, status]
+
+  - id: dg_oom
+    source: dagster
+    difficulty: easy
+    tags: [resources]
+    realism: modelled
+    description: A join materialises a 14 GiB array and the run worker runs out of memory.
+    dag: orders
+    failed:
+      orders_enriched:
+        etype: MemoryError
+        err: "Unable to allocate 14.2 GiB for an array with shape (1900000000,) and data type int64"
+    expected:
+      roots:
+        - origin: orders_enriched
+          failure_type: out_of_memory
+          confidence: high
+          downstream: [orders_mart, revenue_dashboard_refresh]
+          fix_any: [batch, memory, chunk]
+
+  - id: dg_missing_table
+    source: dagster
+    difficulty: medium
+    tags: [warehouse]
+    realism: modelled
+    description: A mart reads a table in a schema where the upstream asset did not write it.
+    dag: orders
+    failed:
+      orders_mart:
+        etype: UndefinedTable
+        err: "relation \"analytics.orders_enriched\" does not exist"
+    expected:
+      roots:
+        - origin: orders_mart
+          failure_type: missing_relation
+          confidence: [medium, high]
+          downstream: [revenue_dashboard_refresh]
+          fix_any: [schema, built, written, exist]
+
+  - id: dg_snowflake_not_authorized
+    source: dagster
+    difficulty: hard
+    tags: [warehouse, ambiguous]
+    realism: modelled
+    description: >
+      Snowflake says "does not exist or not authorized" on purpose, so a missing table and a
+      missing grant look the same. A careful engineer says which two it could be.
+    dag: orders
+    failed:
+      orders_enriched:
+        etype: ProgrammingError
+        err: "002003 (42S02): SQL compilation error: Object 'RAW.ORDERS' does not exist or not authorized."
+    expected:
+      roots:
+        - origin: orders_enriched
+          failure_type: missing_relation
+          accept_types: [permission_denied]
+          confidence: [low, medium]
+          downstream: [orders_mart, revenue_dashboard_refresh]
+          fix_any: [grant, role, exist, schema]
+
+  - id: dg_keyerror_named_rate_limit
+    source: dagster
+    difficulty: hard
+    tags: [misleading_token, symptom_downstream]
+    realism: modelled
+    description: >
+      The FX vendor stopped sending a field that happens to be called rate_limit. The words
+      "rate limit" appear, but nothing was rate limited.
+    dag: orders
+    failed:
+      orders_enriched: {etype: KeyError, err: "'rate_limit'"}
+    expected:
+      roots:
+        - origin: extract_fx_rates
+          observed_at: orders_enriched
+          failure_type: bad_payload
+          column: rate_limit
+          confidence: medium
+          must_not_be: [rate_limited]
+          downstream: [orders_mart, revenue_dashboard_refresh]
+          fix_any: [upstream, field, renamed, dropped]
+
+  - id: dg_typeerror_timeout_kwarg
+    source: dagster
+    difficulty: hard
+    tags: [misleading_token, taxonomy_gap]
+    realism: modelled
+    description: >
+      A library upgrade removed the timeout argument. The word "timeout" is in the message but
+      no call timed out. There is no code_error type in the taxonomy.
+    dag: orders
+    failed:
+      extract_orders: {etype: TypeError, err: "__init__() got an unexpected keyword argument 'timeout'"}
+    expected:
+      roots:
+        - origin: extract_orders
+          failure_type: code_error
+          confidence: [medium, high]
+          must_not_be: [timeout]
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
+          fix_any: [version, upgrade, argument, signature]
+
+  - id: dg_parallel_failures
+    source: dagster
+    difficulty: hard
+    tags: [multi_failure, cascade]
+    realism: modelled
+    description: >
+      Two independent extracts fail for different reasons in the same run. Both feed
+      orders_enriched; only extract_customers also feeds customer_segments.
+    dag: orders
+    failed:
+      extract_orders:
+        etype: ReadTimeout
+        err: "HTTPSConnectionPool(host='api.shop.example', port=443): Read timed out. (read timeout=30)"
+      extract_customers: {etype: AuthError, err: "HTTP 401 Unauthorized: invalid credentials"}
+    expected:
+      roots:
+        - origin: extract_orders
+          failure_type: timeout
+          confidence: [medium, high]
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
+          fix_any: [timeout, retry, status]
+        - origin: extract_customers
+          failure_type: auth_failed
+          confidence: high
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh, customer_segments]
+          fix_any: [rotate, refresh, token, credential]
+
+  - id: dg_sibling_failures_one_cause
+    source: dagster
+    difficulty: hard
+    tags: [multi_failure, one_cause]
+    realism: modelled
+    description: >
+      The event feed dropped event_ts. Two sibling parsers fail with the same KeyError. One cause,
+      so one report is the right answer.
+    dag: events
+    failed:
+      parse_clicks: {etype: KeyError, err: "'event_ts'"}
+      parse_views: {etype: KeyError, err: "'event_ts'"}
+    expected:
+      roots:
+        - origin: raw_events
+          observed_at: [parse_clicks, parse_views]
+          failure_type: bad_payload
+          column: event_ts
+          confidence: medium
+          downstream: [sessions]
+          fix_any: [upstream, event_ts, renamed, dropped]
+
+  - id: dg_zero_division
+    source: dagster
+    difficulty: hard
+    tags: [honest_unknown]
+    realism: modelled
+    description: >
+      A margin calculation divides by a zero revenue day. Nothing in the record says why revenue
+      was zero. The right answer is an honest "unknown, investigate".
+    dag: orders
+    failed:
+      orders_mart: {etype: ZeroDivisionError, err: "float division by zero", loc: "pipelines/orders.py:88"}
+    expected:
+      roots:
+        - origin: orders_mart
+          failure_type: unknown
+          confidence: low
+          downstream: [revenue_dashboard_refresh]
+
+  - id: dg_connection_refused
+    source: dagster
+    difficulty: easy
+    tags: [api]
+    realism: modelled
+    description: The FX vendor refuses the connection.
+    dag: orders
+    failed:
+      extract_fx_rates:
+        etype: ConnectionError
+        err: "HTTPSConnectionPool(host='api.fx.example', port=443): Max retries exceeded with url: /v1/latest (Caused by NewConnectionError('Failed to establish a new connection: [Errno 111] Connection refused'))"
+    expected:
+      roots:
+        - origin: extract_fx_rates
+          failure_type: connection_error
+          confidence: high
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
+          fix_any: [status, network, dns, reach]
+
+  - id: dg_retries_exhausted_429
+    source: dagster
+    difficulty: medium
+    tags: [api, misleading_token]
+    realism: modelled
+    description: >
+      urllib3 gives up after repeated 429s and reports "Max retries exceeded", the same words as
+      a connection failure. The cause is rate limiting.
+    dag: orders
+    failed:
+      extract_orders:
+        etype: RetryError
+        err: "HTTPSConnectionPool(host='api.shop.example', port=443): Max retries exceeded with url: /v1/orders?page=41 (Caused by ResponseError('too many 429 error responses'))"
+    expected:
+      roots:
+        - origin: extract_orders
+          failure_type: rate_limited
+          confidence: high
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
+          fix_any: [backoff, retry, quota, rate]
+
+  - id: dg_cert_expired
+    source: dagster
+    difficulty: hard
+    tags: [api, ambiguous, fix_quality]
+    realism: modelled
+    description: >
+      The partner's TLS certificate expired. The error is wrapped in "Max retries exceeded", so it
+      reads like a network problem, and a "check DNS and network" fix sends the engineer the wrong way.
+    dag: orders
+    failed:
+      extract_customers:
+        etype: SSLError
+        err: "HTTPSConnectionPool(host='partner.example', port=443): Max retries exceeded with url: /v2/export (Caused by SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1007)')))"
+    expected:
+      roots:
+        - origin: extract_customers
+          failure_type: connection_error
+          accept_types: [auth_failed]
+          confidence: [medium, high]
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh, customer_segments]
+          fix_any: [certificate, cert, tls, ssl, expire]
+
+  - id: dg_disk_full
+    source: dagster
+    difficulty: easy
+    tags: [resources, taxonomy_gap, rules_gap]
+    realism: modelled
+    description: The run worker's disk is full. The message is unambiguous but there is no disk type.
+    dag: orders
+    failed:
+      orders_enriched:
+        etype: OSError
+        err: "[Errno 28] No space left on device: '/tmp/dagster/storage/orders_enriched'"
+    expected:
+      roots:
+        - origin: orders_enriched
+          failure_type: disk_full
+          confidence: high
+          downstream: [orders_mart, revenue_dashboard_refresh]
+          fix_any: [disk, space, storage]
+
+  - id: dg_html_instead_of_json
+    source: dagster
+    difficulty: medium
+    tags: [api, ambiguous]
+    realism: modelled
+    description: >
+      The FX vendor returned an HTML maintenance page. The parser fails at line 1. Why the vendor
+      returned HTML is upstream and not visible here.
+    dag: orders
+    failed:
+      extract_fx_rates: {etype: JSONDecodeError, err: "Expecting value: line 1 column 1 (char 0)"}
+    expected:
+      roots:
+        - origin: extract_fx_rates
+          failure_type: bad_payload
+          confidence: medium
+          downstream: [orders_enriched, orders_mart, revenue_dashboard_refresh]
+          fix_any: [raw response, upstream, html, inspect]

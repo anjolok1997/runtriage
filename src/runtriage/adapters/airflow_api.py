@@ -17,11 +17,21 @@ from urllib.parse import quote
 
 import httpx
 
+from ..retry import send
 from .airflow import STATE_MAP
 from .record import FORMAT
 
 EXCEPTION_LINE = re.compile(r"^(?:[\w.]+\.)?(\w+(?:Error|Exception|Exit|Timeout\w*)):\s*(.*)$")
 LOG_TAIL = 200  # lines
+PAGE_SIZE, MAX_PAGES = 100, 50
+
+
+def _log_text(resp: httpx.Response) -> str:
+    """The log as text. Airflow answers with JSON ({"content": ...}) unless text/plain is honoured."""
+    if "json" in resp.headers.get("content-type", ""):
+        content = resp.json().get("content", "")
+        return content if isinstance(content, str) else "\n".join(str(part) for part in content)
+    return resp.text
 
 
 def _error_from_log(text: str) -> dict[str, str]:
@@ -46,8 +56,9 @@ def record_from_airflow(url: str, dag_id: str, run_id: str | None = None, client
         auth = httpx.BasicAuth(username, password or "")
     dag = quote(dag_id, safe="")
 
-    def get(path: str, **params: Any) -> httpx.Response:
-        resp = http.get(f"{base}{path}", params=params or None, headers=headers, auth=auth)
+    def get(path: str, accept: str | None = None, **params: Any) -> httpx.Response:
+        resp = send(http, "get", f"{base}{path}", params=params or None, auth=auth,
+                    headers={**headers, **({"Accept": accept} if accept else {})})
         resp.raise_for_status()
         return resp
 
@@ -58,7 +69,13 @@ def record_from_airflow(url: str, dag_id: str, run_id: str | None = None, client
         run_id = runs[0]["dag_run_id"]
     run = quote(run_id, safe="")
 
-    instances = get(f"/dags/{dag}/dagRuns/{run}/taskInstances").json().get("task_instances") or []
+    instances: list[dict[str, Any]] = []
+    for _ in range(MAX_PAGES):  # the API returns 100 task instances by default
+        page = get(f"/dags/{dag}/dagRuns/{run}/taskInstances", limit=PAGE_SIZE, offset=len(instances)).json()
+        found = page.get("task_instances") or []
+        instances += found
+        if not found or len(instances) >= (page.get("total_entries") or 0):
+            break
     upstream: dict[str, set[str]] = {}
     for task in get(f"/dags/{dag}/tasks").json().get("tasks") or []:
         upstream.setdefault(task["task_id"], set())
@@ -73,8 +90,11 @@ def record_from_airflow(url: str, dag_id: str, run_id: str | None = None, client
                                 "upstream": sorted(upstream.get(tid, set()))}
         if step["status"] == "failed":
             try_number = ti.get("try_number") or 1
-            log = get(f"/dags/{dag}/dagRuns/{run}/taskInstances/{quote(tid, safe='')}/logs/{try_number}",
-                      full_content="true")
-            step.update(_error_from_log(log.text))
+            try:
+                log = get(f"/dags/{dag}/dagRuns/{run}/taskInstances/{quote(tid, safe='')}/logs/{try_number}",
+                          accept="text/plain", full_content="true")
+                step.update(_error_from_log(_log_text(log)))
+            except (httpx.HTTPError, ValueError):  # purged or unreadable log: still report the task as failed
+                step["error"] = "(the task log could not be read)"
         steps.append(step)
     return {"format": FORMAT, "source": "airflow", "run_id": run_id, "steps": steps}

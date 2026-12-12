@@ -1,0 +1,329 @@
+# dbt cases run on the graph of demo_dbt (project "shop"): 3 seeds, 5 models, 12 generic tests and
+# 1 singular test. The builder writes run_results.json, manifest.json and dbt.log from the
+# `failed` list, as dbt would, and the real dbt adapter reads them. No dbt install is needed.
+# `mode: build` skips everything downstream of an error or a failing test; `mode: test` skips nothing.
+cases:
+  - id: db_renamed_column
+    source: dbt
+    difficulty: easy
+    tags: [cascade, warehouse]
+    realism: observed
+    description: The order export renames customer_id to cust_id. stg_orders fails and everything downstream is skipped (scenarios/01).
+    dbt:
+      failed:
+        stg_orders:
+          status: error
+          message: |-
+            Runtime Error in model stg_orders (models/staging/stg_orders.sql)
+              Binder Error: Referenced column "customer_id" not found in FROM clause!
+              Candidate bindings: "cust_id", "status", "order_date", "id"
+              LINE 4:     customer_id,
+    expected:
+      roots:
+        - origin: stg_orders
+          failure_type: missing_column
+          column: customer_id
+          confidence: high
+          downstream: auto
+          fix_any: [renamed, dropped, upstream, map]
+
+  - id: db_null_ids
+    source: dbt
+    difficulty: medium
+    tags: [symptom_downstream, data]
+    realism: observed
+    description: Three raw_customers rows arrive without an id. The not_null test on stg_customers fails; the model builds (scenarios/02).
+    dbt:
+      failed:
+        not_null_stg_customers_customer_id: {status: fail, failures: 3, message: "Got 3 results, configured to fail if != 0"}
+    expected:
+      roots:
+        - origin: raw_customers
+          observed_at: stg_customers
+          failure_type: source_data_nulls
+          column: [id, customer_id]
+          confidence: [low, medium]
+          downstream: auto
+          fix_any: [null, upstream, source, raw_customers]
+
+  - id: db_duplicate_customers
+    source: dbt
+    difficulty: medium
+    tags: [symptom_downstream, data, cascade]
+    realism: observed
+    description: >
+      Part of the customer export is loaded twice. With dbt test, unique fails on stg_customers
+      and on customers: one cause, two failing tests (scenarios/03).
+    dbt:
+      mode: test
+      failed:
+        unique_stg_customers_customer_id: {status: fail, failures: 5, message: "Got 5 results, configured to fail if != 0"}
+        unique_customers_customer_id: {status: fail, failures: 5, message: "Got 5 results, configured to fail if != 0"}
+    expected:
+      roots:
+        - origin: raw_customers
+          observed_at: stg_customers
+          failure_type: source_data_duplicates
+          column: [id, customer_id]
+          confidence: [low, medium]
+          downstream: auto
+          fix_any: [duplicate, dedup, upstream, load, source]
+
+  - id: db_text_in_amount
+    source: dbt
+    difficulty: easy
+    tags: [cascade, data]
+    realism: observed
+    description: The payment export sends N/A in amount, so the cast to integer in stg_payments fails (scenarios/04).
+    dbt:
+      failed:
+        stg_payments:
+          status: error
+          message: |-
+            Runtime Error in model stg_payments (models/staging/stg_payments.sql)
+              Conversion Error: Could not convert string 'N/A' to INT32
+              LINE 5:     cast(amount as integer) / 100.0 as amount
+    expected:
+      roots:
+        - origin: stg_payments
+          failure_type: type_mismatch
+          column: amount
+          confidence: high
+          downstream: auto
+          fix_any: ["N/A", try_cast, clean, non-numeric]
+
+  - id: db_broken_ref
+    source: dbt
+    difficulty: easy
+    tags: [parse_error]
+    realism: observed
+    description: A refactor renames stg_payments.sql but orders still refs the old name. dbt fails at parse time (scenarios/06).
+    dbt:
+      parse_error: |-
+        Compilation Error
+          Model 'model.shop.orders' (models/marts/orders.sql) depends on a node named 'stg_payments' which was not found
+    expected:
+      roots:
+        - origin: orders
+          failure_type: missing_relation
+          confidence: high
+          downstream: []
+          fix_any: [renamed, ref, stg_payments, deleted]
+
+  - id: db_filter_change
+    source: dbt
+    difficulty: hard
+    tags: [honest_unknown, needs_git]
+    realism: observed
+    description: >
+      A commit adds a filter to stg_orders that drops non-completed orders. Nothing errors; only
+      the singular row-count test fails. The cause is in git, not in the record (scenarios/05).
+    dbt:
+      failed:
+        assert_no_orders_dropped: {status: fail, failures: 1, message: "Got 1 result, configured to fail if != 0"}
+    expected:
+      roots:
+        - origin: stg_orders
+          observed_at: assert_no_orders_dropped
+          failure_type: logic_change
+          confidence: low
+          downstream: []
+          fix_any: [filter, commit, diff, where]
+
+  - id: db_new_status_value
+    source: dbt
+    difficulty: medium
+    tags: [data, taxonomy_gap, symptom_downstream]
+    realism: modelled
+    description: >
+      Orders start arriving with status 'cancelled', which the accepted_values test does not allow.
+      The cause is new source data, and there is no type for it.
+    dbt:
+      failed:
+        accepted_values_stg_orders_status__placed__shipped__completed__returned:
+          status: fail
+          failures: 14
+          message: "Got 14 results, configured to fail if != 0"
+    expected:
+      roots:
+        - origin: raw_orders
+          observed_at: stg_orders
+          failure_type: source_data_new_values
+          column: status
+          confidence: [low, medium]
+          downstream: auto
+          fix_any: [accepted, new value, status, upstream]
+
+  - id: db_bigquery_access_denied
+    source: dbt
+    difficulty: medium
+    tags: [warehouse, ambiguous]
+    realism: modelled
+    description: >
+      BigQuery says "User does not have permission to query table, or perhaps it does not exist
+      in location US". Permission and location are both plausible.
+    dbt:
+      failed:
+        stg_orders:
+          status: error
+          message: |-
+            Database Error in model stg_orders (models/staging/stg_orders.sql)
+              Access Denied: Table my-proj:raw.raw_orders: User does not have permission to query table my-proj:raw.raw_orders, or perhaps it does not exist in location US.
+    expected:
+      roots:
+        - origin: stg_orders
+          failure_type: permission_denied
+          accept_types: [missing_relation]
+          confidence: [medium, high]
+          downstream: auto
+          fix_any: [grant, permission, location, role]
+
+  - id: db_sql_syntax_error
+    source: dbt
+    difficulty: easy
+    tags: [rules_gap, cascade]
+    realism: modelled
+    description: A typo ("form" for "from") in a model. A plain SQL syntax error, but not one of the known signatures.
+    dbt:
+      failed:
+        stg_payments:
+          status: error
+          message: |-
+            Runtime Error in model stg_payments (models/staging/stg_payments.sql)
+              Parser Error: syntax error at or near "form"
+              LINE 7: form main.raw_payments
+                      ^
+    expected:
+      roots:
+        - origin: stg_payments
+          failure_type: compilation_error
+          confidence: [medium, high]
+          downstream: auto
+          fix_any: [syntax, typo, line 7, form]
+
+  - id: db_two_independent_roots
+    source: dbt
+    difficulty: hard
+    tags: [multi_failure, cascade]
+    realism: modelled
+    description: >
+      stg_payments fails on a text amount while, separately, null ids make the not_null test on
+      stg_customers fail. Two unrelated causes in one build; both lead to the customers mart.
+    dbt:
+      failed:
+        stg_payments:
+          status: error
+          message: |-
+            Runtime Error in model stg_payments (models/staging/stg_payments.sql)
+              Conversion Error: Could not convert string 'N/A' to INT32
+              LINE 5:     cast(amount as integer) / 100.0 as amount
+        not_null_stg_customers_customer_id: {status: fail, failures: 3, message: "Got 3 results, configured to fail if != 0"}
+    expected:
+      roots:
+        - origin: stg_payments
+          failure_type: type_mismatch
+          column: amount
+          confidence: high
+          downstream: auto
+          fix_any: ["N/A", try_cast, clean, non-numeric]
+        - origin: raw_customers
+          observed_at: stg_customers
+          failure_type: source_data_nulls
+          column: [id, customer_id]
+          confidence: [low, medium]
+          downstream: auto
+          fix_any: [null, upstream, source, raw_customers]
+
+  - id: db_stale_results_then_parse_error
+    source: dbt
+    difficulty: hard
+    tags: [parse_error, stale]
+    realism: modelled
+    description: >
+      run_results.json is from yesterday's failed build (a missing column in stg_orders). Today
+      dbt stopped at parse time and wrote nothing new. Only the new parse error is current.
+    dbt:
+      stale: true
+      failed:
+        stg_orders:
+          status: error
+          message: |-
+            Runtime Error in model stg_orders (models/staging/stg_orders.sql)
+              Binder Error: Referenced column "customer_id" not found in FROM clause!
+      parse_error: |-
+        Compilation Error
+          Model 'model.shop.orders' (models/marts/orders.sql) depends on a node named 'stg_payment_v2' which was not found
+    expected:
+      roots:
+        - origin: orders
+          failure_type: missing_relation
+          confidence: high
+          must_not_be: [missing_column]
+          downstream: []
+          fix_any: [renamed, ref, stg_payment_v2, deleted]
+
+  - id: db_warehouse_statement_timeout
+    source: dbt
+    difficulty: medium
+    tags: [warehouse, fix_quality, cascade]
+    realism: modelled
+    description: >
+      The orders mart exceeds Snowflake's one-hour statement timeout. It is a timeout, but the
+      useful fix is about the query or the warehouse size, not the remote service's status.
+    dbt:
+      failed:
+        orders:
+          status: error
+          message: |-
+            Database Error in model orders (models/marts/orders.sql)
+              000630 (57014): Statement reached its statement or warehouse timeout of 3600 second(s) and was canceled.
+    expected:
+      roots:
+        - origin: orders
+          failure_type: timeout
+          confidence: [medium, high]
+          downstream: auto
+          fix_any: [warehouse, query, size, optimi, slow]
+
+  - id: db_connection_refused_at_start
+    source: dbt
+    difficulty: easy
+    tags: [parse_error, warehouse]
+    realism: modelled
+    description: dbt cannot reach the database before running anything. No step failed; the whole run did.
+    dbt:
+      parse_error: |-
+        Encountered an error:
+        Runtime Error
+          Database error while listing schemas in database "analytics"
+          Database Error
+            connection to server at "db.internal" (10.0.3.12), port 5432 failed: Connection refused
+    expected:
+      roots:
+        - origin: null
+          failure_type: connection_error
+          confidence: high
+          downstream: []
+          fix_any: [status, network, dns, reach, database]
+
+  - id: db_missing_seed_table
+    source: dbt
+    difficulty: easy
+    tags: [cascade, warehouse]
+    realism: modelled
+    description: dbt build runs before dbt seed in a fresh environment, so raw_orders does not exist yet.
+    dbt:
+      failed:
+        stg_orders:
+          status: error
+          message: |-
+            Runtime Error in model stg_orders (models/staging/stg_orders.sql)
+              Catalog Error: Table with name raw_orders does not exist!
+              Did you mean "raw_customers"?
+    expected:
+      roots:
+        - origin: stg_orders
+          failure_type: missing_relation
+          confidence: high
+          downstream: auto
+          fix_any: [seed, built, ingestion, exist]

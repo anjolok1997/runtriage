@@ -352,6 +352,14 @@ runtriage bench [OPTIONS]
 | `GITHUB_REPO` | GitHub RAG | `owner/name`; indexes merged PRs from the last 90 days |
 | `GITHUB_TOKEN` | GitHub RAG | (optional for public repos) token with read access to pull requests |
 | `GITHUB_MAX_PRS` | GitHub RAG | (optional) cap on PRs indexed, default 100 |
+| `RUNTRIAGE_MAX_TOTAL_COST` | Agent | (optional) most USD one command may spend on models across all its root causes, default 1.0; each diagnosis also has its own $0.25 cap |
+| `RUNTRIAGE_DEBUG` | Any | (optional) set to `1` to see the Python traceback instead of a one-line error |
+
+**Exit codes:** `0` nothing found, `1` failures (or anomalies) found and reported, `2`
+runtriage could not run (unreadable run record, unreachable orchestrator, unexpected
+error). Calls to model providers, Dagster, Airflow and the trackers are retried up to
+three times on timeouts, 429 and 5xx. A damaged history, index or recurrence file is moved
+to `<name>.corrupt` with a warning and treated as empty.
 
 ## Demo results (rules layer)
 

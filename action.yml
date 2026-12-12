@@ -22,13 +22,32 @@ runs:
 
     - name: Diagnose
       shell: bash
+      env:
+        PROJECT_DIR: ${{ inputs.project-dir }}
       run: |
-        runtriage diagnose --project-dir "${{ inputs.project-dir }}" --format markdown --output runtriage.md || true
-        cat runtriage.md >> "$GITHUB_STEP_SUMMARY"
+        # Exit 0: nothing found. Exit 1: failures were diagnosed (expected here). Exit 2 or more:
+        # runtriage itself could not run; say so loudly, but do not fail the user's workflow.
+        set +e
+        runtriage diagnose --project-dir "$PROJECT_DIR" --format markdown --output runtriage.md
+        code=$?
+        set -e
+        if [ "$code" -ge 2 ]; then
+          echo "::warning title=runtriage::runtriage could not produce a diagnosis (exit $code). See this step's log."
+          [ -s runtriage.md ] || echo "runtriage could not produce a diagnosis (exit $code). See the workflow log." > runtriage.md
+        fi
+        [ -f runtriage.md ] && cat runtriage.md >> "$GITHUB_STEP_SUMMARY"
+        exit 0
 
     - name: Comment on the pull request
       if: inputs.comment == 'true' && github.event_name == 'pull_request'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
-      run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file runtriage.md
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: |
+        # A pull request from a fork gets a read-only token: a comment that cannot be posted
+        # must not fail the build.
+        [ -s runtriage.md ] || exit 0
+        gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file runtriage.md \
+          || echo "::warning title=runtriage::could not post the pull request comment (read-only token on a fork?)"

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import Diagnosis
+from .state import atomic_write_text, read_json
 
 DEFAULT_PATH = ".runtriage/recurrence.json"
 KEEP_SIGHTINGS = 100
@@ -29,16 +30,14 @@ def label(d: Diagnosis) -> str:
 
 def _load(path: str | Path) -> dict[str, Any]:
     path = Path(path)
-    data = json.loads(path.read_text()) if path.exists() else {}
+    data = read_json(path, {})
     data.setdefault("incidents", {})
     data.setdefault("last_run", [])
     return data
 
 
 def _save(data: dict[str, Any], path: str | Path) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2))
+    atomic_write_text(path, json.dumps(data, indent=2))
 
 
 def _day(iso: str) -> str:
