@@ -5,8 +5,9 @@
 ### Fixed
 - **A crash no longer looks like a finding.** Unexpected errors exit 2 with a one-line
   message (`RUNTRIAGE_DEBUG=1` for the traceback); exit 1 stays "failures found". The GitHub
-  Action reports a runtriage failure as a warning instead of hiding it, and no longer fails
-  a fork pull request whose token cannot comment.
+  Action fails its step with a clear error on any exit other than 0, 1 or 3 (it used to fail
+  later on a missing report file), and a fork pull request whose token cannot comment gets a
+  warning instead of a failed build.
 - **Agent tools cannot crash a diagnosis.** `run_sql` without dbt installed (every Dagster
   or Airflow run), a tool timeout, or any unexpected tool error now comes back to the model
   as text. Malformed tool-call arguments are reported to the model instead of aborting the
@@ -27,6 +28,25 @@
 - **Airflow live read:** task instances are paged (the API returns 100 by default), a
   missing task log no longer aborts the read, and logs are requested as text.
 
+### Security
+- **SQL guard** (`run_sql`, checks) now also refuses: `duckdb_secrets`, `duckdb_settings`,
+  `current_setting`, `query_to_xml`, `query_to_json`, `table_to_xml`, `pg_advisory*`, the
+  `pg_shadow`, `pg_authid`, `pg_stat_activity` and `pg_settings` tables (also schema-qualified),
+  and recursive CTEs. Still allowed: `generate_series` and cross joins. The guard is a
+  second line of defence; use a read-only database account.
+- **PostgreSQL checks** run each query in a read-only transaction with a 30 second statement
+  timeout (tested with a recording fake; not run against a live Postgres). SQLite was already
+  opened read-only.
+- **`run_sql` and dbt:** documented that it goes through `dbt show` with the dbt profile it
+  finds, usually an account that can write. Point `DBT_PROFILES_DIR` at a read-only profile.
+  This is guidance only; nothing enforces it.
+- **PR comments:** a model, column or downstream name containing a newline can no longer start a
+  heading or bullet in the report.
+- **Docker:** the README mounts the project `:ro`, and `.dockerignore` keeps `.env*`, key files
+  and `.runtriage` out of the build context. The base image is not pinned by digest.
+- **README:** run the Action with only `contents: read` and `pull-requests: write`, on
+  `pull_request`, never on `pull_request_target` with a checkout of the pull request's code.
+
 ### Added
 - **Fewer wrong answers from the rules** (offline eval, 48 original cases: right 64% to 79%,
   high-confidence answers that were wrong 3 of 30 to 0 of 30). HTTP 401, 403 and 429 count
@@ -46,8 +66,12 @@
 - `RUNTRIAGE_MAX_TOTAL_COST` (default $1.00): a spend limit across all root causes of one
   command, on top of the per-diagnosis cap. One failing investigation no longer stops the
   others.
-- CI: Python 3.10 and 3.12, a minimal-install leg, coverage, job timeouts, a `ruff` lint job
-  (syntax errors and pyflakes).
+- CI: Python 3.10 to 3.12, a minimal-install leg, coverage, job timeouts, a `ruff` lint job
+  (syntax errors and pyflakes), and a `package` job that builds the wheel and sdist, runs
+  `twine check --strict` and installs each into an empty virtual environment
+  (`scripts/smoke_install.sh`). None of CI's new jobs has run on GitHub yet.
+- [`docs/RELEASING.md`](docs/RELEASING.md): the release checklist, with each outward step marked
+  as needing the maintainer's approval.
 - A `Dockerfile` (core install, non-root, `docker build -t runtriage .`; extras with
   `--build-arg EXTRAS=mcp,sql`). No image is published.
 - Package metadata for PyPI: project URLs, keywords, classifiers; the sdist leaves out the
@@ -56,6 +80,16 @@
   [troubleshooting guide](docs/TROUBLESHOOTING.md); a no-setup first run in the README
   quickstart.
 - `scripts/validate_dagster_live.sh`: runs `--dagster` against a real local Dagster.
+
+### Not yet verified
+- The `Dockerfile` has never been built (no working Docker daemon where it was written).
+- The GitHub Action has not run on a real runner; its shell step is tested against a stand-in.
+- `runtriage bench --check-baseline` on `demo_shop` (19 of 24) has not been re-run since the
+  rules changes (it needs dbt); CI runs it.
+- The agent and verifier have never been scored against a live model; Slack, the trackers,
+  live Airflow and PostgreSQL are untested against real services.
+- Eval numbers come from a small synthetic set written alongside the rules fixes, so they
+  are a regression check, not a measure of accuracy on your pipelines.
 
 ## 0.3.0 — 2026-11-26
 

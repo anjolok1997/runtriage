@@ -17,7 +17,20 @@
 | Weekday-aware baselines; checks against a database | `cf904ad` | SQLite checked end to end with the real CLI (four normal runs, then a drop: reported, exit 1). Other databases via SQLAlchemy untested. |
 | GitHub connector | `7b2e3d9` | Tested against recorded responses; no real repository. |
 
-Tests: 126 (123 passing, 3 skipped without dbt installed). CI runs them on every push.
+Tests at 0.3.0: 126 (123 passing, 3 skipped without dbt installed). CI runs them on every push.
+
+## Hardening pass, December 2026 (on `team/production-hardening`, not released)
+
+| Area | What changed | How far it is verified |
+|---|---|---|
+| Exit codes | 2 = runtriage could not do its job, 3 = no dbt run found (the Action warns, or fails with `fail-on-no-run`); truncated `run_results.json` and an empty `index` exit 2 | Tests, including the Action's shell step with a stand-in `runtriage`. Not run on a real GitHub runner. |
+| Failure modes | Tests for Slack, Dagster, Airflow and `index` failures; damaged state files are moved aside | Tests with fake servers. No live service. |
+| SQL safety | Wider deny-list, recursive CTEs refused, PostgreSQL checks in a read-only transaction with a 30 s timeout | Tests with a recording fake connection. Not run on a live Postgres. A read-only account is still the real safeguard. |
+| Rules quality | Anchored signatures, new signatures, separate roots, injection text ignored | Offline eval, 71 cases: 85% right, 96% right or one step off, 0 of 45 high-confidence answers wrong. The cases and fixes share an author; no held-out set. `demo_shop` 19 of 24 baseline not re-run here (needs dbt). |
+| Packaging | Metadata, `Dockerfile`, CI `package` job, `docs/RELEASING.md`, 0.4.0 prepared | Wheel and sdist build and pass `twine check --strict`; the wheel installs and runs in an empty venv with its dependencies supplied offline. The `Dockerfile` has never been built; the CI job has not run on GitHub. |
+
+Tests on this branch: 510 passed, 4 skipped (dbt-only), 3 xfailed (known limits). Still unverified:
+everything in the list below, plus the Docker build and the Action on a runner.
 
 ## Decisions made along the way
 - **The user picks the model.** Only Groq has a default, kept so existing setups keep working.

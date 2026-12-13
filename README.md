@@ -3,8 +3,9 @@
 **Find out why a pipeline run failed, in five lines.** runtriage reads a failed run from your orchestrator, works out which failure is the real one, and tells you the likely cause and what to do. Common errors are recognised offline by rules; the rest are investigated by an LLM agent with read-only tools.
 
 > **Status: v0.3** — what changed: [CHANGELOG](CHANGELOG.md); what is verified and what is next: [progress](docs/PROGRESS.md)
-> - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, recurrence and `resolve`, anomaly checks (through dbt, or against a SQLite file end to end), the MCP server over stdio, GitHub Action.
+> - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, recurrence and `resolve`, anomaly checks (through dbt, or against a SQLite file end to end), the MCP server over stdio.
 > - **Built, tested offline only:** the agent loop and the Groq, Gemini, Claude, and OpenRouter providers, Slack alerts, reading runs from live Dagster and Airflow APIs, database checks through SQLAlchemy, and the Linear, Jira, Notion and GitHub connectors. Their tests use scripted replies and recorded API shapes. One local Ollama model has a recorded run on the synthetic shop zoo; see Evaluation. That run's verifier was the same model. Groq, Gemini, Claude, OpenRouter, Slack, live Dagster and Airflow, and the issue-tracker connectors have not been called against their services.
+> - **Built, only partly tested:** the GitHub Action. Its shell step is tested against a stand-in `runtriage`, and the action file parses, but it has not run on a real GitHub runner. The `Dockerfile` has never been built: Docker was not available while it was written.
 > - **Sketch only:** Airflow callback adapter (unit-tested, not run against real Airflow).
 > - **Optional:** embedding search (`pip install "runtriage[embeddings]"`).
 
@@ -89,6 +90,11 @@ EOF
 runtriage diagnose --run run.json --no-record    # prints the five-line report; exit code 1 = failures found
 ```
 
+**Exit codes** (all commands): `0` nothing found, `1` failures or anomalies found and reported,
+`2` runtriage could not do its job (unreadable run, unreachable service, unexpected error),
+`3` `diagnose` found no dbt run to read. In a script, `runtriage diagnose || [ $? -eq 1 ]`
+treats a diagnosed failure as expected but still stops on `2`.
+
 The demo pipelines in this repository (`demo_dagster`, `demo_dbt`, `demo_shop`) are not part of
 the pip package: clone the repository to use them. Something not working? See
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
@@ -154,6 +160,10 @@ and the `gh` CLI on the runner (both are on `ubuntu-latest`), and a job with
 `pull-requests: write`, trigger it on `pull_request` and never on `pull_request_target` with a
 checkout of the pull request's code, and do not run the agent (`--agent`) on forks.
 
+If the step runs before any `dbt build` (no `target/run_results.json`), runtriage exits 3 and the
+action prints a warning and stays green. Set `fail-on-no-run: "true"` to fail the step instead. Any
+other non-zero exit from runtriage (2: it could not read the run) fails the step.
+
 **From a running Dagster or Airflow** (no run file needed):
 
 ```bash
@@ -182,7 +192,8 @@ agent trace in `traces/`, `--output`, `--save-record`, incident history, `index`
 place: drop `:ro` for those runs or point them at `/tmp`. Checks that
 query a database need a driver in the image: build with `--build-arg EXTRAS=sql` and install the
 driver (for example `psycopg2-binary`) in a derived image, since the image ships none. You build it yourself;
-no image is published.
+no image is published. **Not yet tested:** this `Dockerfile` has never been built or run (no working Docker
+where it was written), so treat the commands above as untested until you have run them once.
 
 ## Example pipeline
 
@@ -222,7 +233,7 @@ no API key. They were not produced by Docker, Postgres, or a live model.
 `demo_shop/baseline_rules.json` is that run. CI runs it again on every push
 and fails if a case gets worse.
 
-Rules path, offline, no API key: 19 of 24 category-correct, 19 of 24 exact (failure type, model, and column), 14 of 24 both correct and high confidence.
+Rules path, offline, no API key, as recorded in `demo_shop/baseline_rules.json` before the 0.4 rules changes (re-running it needs dbt, which has not been done since those changes; CI does it): 19 of 24 category-correct, 19 of 24 exact (failure type, model, and column), 14 of 24 both correct and high confidence.
 
 On the 5 cases labelled beyond the rules layer, 5 stayed below a high-confidence answer, and 0 were confident and wrong.
 
