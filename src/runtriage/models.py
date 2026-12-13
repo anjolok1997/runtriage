@@ -16,6 +16,8 @@ class FailureType(str, Enum):
     TIMEOUT = "timeout"
     CONNECTION_ERROR = "connection_error"
     OUT_OF_MEMORY = "out_of_memory"
+    DISK_FULL = "disk_full"  # the worker or its storage ran out of space
+    CODE_ERROR = "code_error"  # a bug or an API change in code: TypeError, AttributeError, ImportError...
     BAD_PAYLOAD = "bad_payload"  # a field or key the code expected is missing or malformed
     EMPTY_INPUT = "empty_input"  # an upstream step succeeded but produced nothing
     CHECK_FAILED = "check_failed"  # a data check failed: a symptom, the cause is not known yet

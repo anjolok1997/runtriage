@@ -33,7 +33,7 @@ Rules:
 - Some tools (get_model_sql, run_sql) only work for dbt projects; they say so when they do not apply.
 - When done, reply ONLY with JSON matching this schema:
 {"failure_type": one of [missing_column, missing_relation, type_mismatch, permission_denied, compilation_error,
-  rate_limited, auth_failed, timeout, connection_error, out_of_memory, bad_payload, empty_input,
+  rate_limited, auth_failed, timeout, connection_error, out_of_memory, disk_full, code_error, bad_payload, empty_input,
   source_data_nulls, source_data_duplicates, logic_change, test_failure, join_fanout, cdc_duplicate,
   cdc_gap, low_volume, unknown],
  "model": "<the step where the problem ORIGINATES, which may be upstream of the step that failed>",
