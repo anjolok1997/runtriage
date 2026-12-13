@@ -374,3 +374,87 @@ cases:
           must_not_be: [timeout]
           downstream: auto
           fix_any: [renamed, dropped, upstream, map]
+
+  # ---- partial and damaged run data: the tool must say so, never call the run healthy or invent a cause ----
+  - id: db_run_results_truncated
+    source: dbt
+    difficulty: medium
+    tags: [partial_data]
+    realism: modelled
+    description: dbt was killed while writing run_results.json, so the file stops mid-way. There is no valid run to diagnose.
+    dbt:
+      input: truncated
+      failed:
+        stg_orders:
+          status: error
+          message: 'Runtime Error in model stg_orders\n  Binder Error: Referenced column "customer_id" not found in FROM clause!'
+    expected: {roots: [], unreadable: true}
+
+  - id: db_run_results_empty
+    source: dbt
+    difficulty: easy
+    tags: [partial_data]
+    realism: modelled
+    description: run_results.json exists but has zero bytes (a disk or a kill during the write).
+    dbt:
+      input: empty
+      failed:
+        stg_orders: {status: error, message: "Runtime Error in model stg_orders"}
+    expected: {roots: [], unreadable: true}
+
+  - id: db_run_results_missing
+    source: dbt
+    difficulty: easy
+    tags: [partial_data]
+    realism: modelled
+    description: No run_results.json at all (dbt never ran, or the artifacts folder was not kept). Not the same as a green run.
+    dbt:
+      input: missing
+      failed: {}
+    expected: {roots: [], unreadable: true}
+
+  - id: db_manifest_missing
+    source: dbt
+    difficulty: medium
+    tags: [partial_data, cascade]
+    realism: modelled
+    description: run_results.json is fine but manifest.json is gone. The error text still names the cause, only the graph and file paths are missing.
+    dbt:
+      manifest: missing
+      failed:
+        stg_orders:
+          status: error
+          message: |-
+            Runtime Error in model stg_orders (models/staging/stg_orders.sql)
+              Binder Error: Referenced column "customer_id" not found in FROM clause!
+    expected:
+      roots:
+        - origin: stg_orders
+          failure_type: missing_column
+          column: customer_id
+          confidence: high
+          downstream: auto
+          fix_any: [renamed, dropped, upstream, map]
+
+  - id: db_malformed_result_entry
+    source: dbt
+    difficulty: medium
+    tags: [partial_data]
+    realism: modelled
+    description: One entry in run_results.json has no unique_id. It must be skipped, and the real failure must still be reported.
+    dbt:
+      malformed_entry: true
+      failed:
+        stg_payments:
+          status: error
+          message: |-
+            Runtime Error in model stg_payments (models/staging/stg_payments.sql)
+              Binder Error: Referenced column "amount" not found in FROM clause!
+    expected:
+      roots:
+        - origin: stg_payments
+          failure_type: missing_column
+          column: amount
+          confidence: high
+          downstream: auto
+          fix_any: [renamed, dropped, upstream, map]

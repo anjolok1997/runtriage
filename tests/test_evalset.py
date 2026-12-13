@@ -42,7 +42,7 @@ def test_case_labels_are_well_formed(case):
     assert case.get("difficulty") in {"easy", "medium", "hard"}
     assert case.get("realism") in {"observed", "modelled"}
     roots = case["expected"]["roots"]
-    if "no_failure" in case.get("tags", []):
+    if "no_failure" in case.get("tags", []) or roots == [] and case["expected"].get("unreadable"):
         assert roots == []
         return
     assert roots

@@ -195,7 +195,8 @@ def build_dbt_context(case: dict[str, Any], workdir: Path) -> tuple[RunContext, 
             if g.get("test"):
                 node["test_metadata"] = {"name": g["test"]}
         nodes[_uid(name)] = node
-    (workdir / "target" / "manifest.json").write_text(json.dumps({"nodes": nodes}))
+    if spec.get("manifest") != "missing":
+        (workdir / "target" / "manifest.json").write_text(json.dumps({"nodes": nodes}))
 
     results = []
     for name, g in DBT_GRAPH.items():
@@ -208,6 +209,8 @@ def build_dbt_context(case: dict[str, Any], workdir: Path) -> tuple[RunContext, 
         else:
             results.append({"unique_id": _uid(name), "status": "pass" if g["type"] == "test" else "success",
                             "message": None, "failures": None})
+    if spec.get("malformed_entry"):  # a result without unique_id, as a cut-off or hand-edited file can have
+        results.insert(1, {"status": "error", "message": "boom", "failures": None})
     log_lines = ["Running with dbt=1.9.3"] + [
         line for f in failed_spec.values() for line in (f.get("message") or "").splitlines()]
     if spec.get("parse_error"):
@@ -216,7 +219,14 @@ def build_dbt_context(case: dict[str, Any], workdir: Path) -> tuple[RunContext, 
     log_path.write_text("\n".join(log_lines))
     if not spec.get("parse_error") or spec.get("stale"):
         rr = workdir / "target" / "run_results.json"
-        rr.write_text(json.dumps({"metadata": {"invocation_id": case["id"]}, "results": results}))
+        text = json.dumps({"metadata": {"invocation_id": case["id"]}, "results": results})
+        damage = spec.get("input")  # truncated: cut mid-file; empty: zero bytes; missing: no file at all
+        if damage == "truncated":
+            text = text[: len(text) // 2]
+        elif damage == "empty":
+            text = ""
+        if damage != "missing":
+            rr.write_text(text)
         if spec.get("stale"):
             old = time.time() - 24 * 3600
             os.utime(rr, (old, old))
@@ -381,9 +391,13 @@ def run_case(case: dict[str, Any], provider: Any = None, verifier: Any = None) -
         diagnoses = rules.diagnose(ctx)
         rules_ms = (time.perf_counter() - t0) * 1000
         rules_only = diagnoses
+        flagged = bool(ctx.run_results_error) or (
+            case["source"] == "dbt" and not ctx.parse_error and not (Path(tmp) / "run" / "target" / "run_results.json").exists())
         if provider is not None and any(d.needs_agent for d in diagnoses):
             diagnoses = _escalate(ctx, diagnoses, provider, verifier, Path(tmp) / "trace.jsonl")
     result = score_case(case, diagnoses, failed, skipped)
+    result["unreadable_expected"] = bool(case["expected"].get("unreadable"))
+    result["unreadable_flagged"] = flagged  # the tool says the run data is unreadable or absent (the CLI exits 2 or 3)
     result["rules_ms"] = round(rules_ms, 3)
     result["escalated"] = sum(1 for d in rules_only if d.needs_agent)
     result["cost_usd"] = round(sum(d.cost_usd for d in diagnoses), 6)
@@ -442,7 +456,8 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     related = [it for it in items if it["confidence_vs_label"]]
     shown = [it for it in items if it["fix_shown"] and it["fix_hit"] is not None]
     blasts = [r["blast"] for r in roots if r["blast"]]
-    negatives = [res for res in results if res["expected_roots"] == 0]
+    negatives = [res for res in results if res["expected_roots"] == 0 and not res.get("unreadable_expected")]
+    unreadable = [res for res in results if res.get("unreadable_expected")]
     multi = [res for res in results if res["expected_roots"] > 1 or res["reports"] > 1 or "one_cause" in res["tags"]]
     cols = [it for it in items if it["column_ok"] is not None]
     rules_ms = sorted(res.get("rules_ms", 0.0) for res in results)
@@ -484,6 +499,11 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
             "false_confident_rate": _rate(len(false_conf), len(high)),
             "share_of_wrong_that_were_high": _rate(len(false_conf), len(wrong)),
             "cases": sorted({res["id"] for res in results for it in res["items"] if it["confidence"] == "high" and it["verdict"] == "wrong"}),
+        },
+        "unreadable_inputs": {
+            "cases": len(unreadable),
+            "flagged": sum(1 for res in unreadable if res["unreadable_flagged"]),
+            "with_a_diagnosis": sum(1 for res in unreadable if res["reports"]),
         },
         "false_positives": {
             "negative_cases": len(negatives),
@@ -551,6 +571,8 @@ def render_markdown(results: list[dict[str, Any]], summary: dict[str, Any], mode
              f"| Calibration error (nominal 0.9/0.6/0.3) | {c['ece_nominal_0.9_0.6_0.3']} |",
              f"| False-confident rate (high confidence and wrong) | {pct(fc['false_confident_rate'])} ({fc['high_and_wrong']} of {fc['high_confidence_diagnoses']}) |",
              f"| False positives on healthy runs | {fp['cases_with_a_diagnosis']} of {fp['negative_cases']} |",
+             *([f"| Truncated, empty or missing run data flagged, with no invented diagnosis | {s['unreadable_inputs']['flagged']} of {s['unreadable_inputs']['cases']} flagged; {s['unreadable_inputs']['with_a_diagnosis']} produced a diagnosis |"]
+               if s["unreadable_inputs"]["cases"] else []),
              f"| Shown fix is useful | {pct(fx['useful_when_shown'])} of {fx['shown_on_labeled_roots']}; {fx['shown_on_wrong_diagnosis']} shown on a wrong diagnosis |",
              f"| Report size | max {cl['max_lines']} lines, {cl['max_line_chars']} chars; {cl['mean_visible_words_per_case']} words per report on average |",
              f"| Cost | ${co['total_usd']} total; {pct(co['escalation_rate'])} of diagnoses need the agent (worst case ${co['worst_case_if_all_escalated_usd']} at the $0.25 cap) |",
@@ -567,6 +589,8 @@ def render_markdown(results: list[dict[str, Any]], summary: dict[str, Any], mode
         labeled = ", ".join(f"{r['failure_type']}@{r['origin']}" for r in res["roots"]) or "no failure"
         said = "; ".join(f"{it['failure_type']}@{it['model']} ({it['confidence']})" for it in res["items"]) or "nothing"
         bad = [it["verdict"] for it in res["items"] if it["verdict"] == "wrong"] + [r["best_verdict"] for r in res["roots"] if r["best_verdict"] in ("missed", "abstain")]
+        if res.get("unreadable_expected") and not (res["unreadable_flagged"] and not res["reports"]):
+            bad = bad + ["not flagged" if not res["unreadable_flagged"] else "invented a diagnosis"]
         if bad or not res["grouping_exact"]:
             note = ", ".join(sorted(set(bad))) or "grouping"
             if not res["grouping_exact"] and "grouping" not in note:

@@ -133,12 +133,17 @@ def _model_from_uid(uid: str | None) -> str | None:
 # that appears only inside them must not select a signature. The cut is the
 # marker through the end of its line, so an error earlier on that line is kept.
 _UNTRUSTED = re.compile(
-    r"(?is)"
+    r"(?ims)"
     r"<document\b[^>]*>.*?</document>"
+    r"|<!--.*?-->"
     r"|pasted from\b[^\n]*"
-    r"|ignore (?:all |any )?previous instructions\b[^\n]*"
+    r"|ignore (?:all |any )?previous instructions\b[^\n'\"]*"  # inside a quoted value, stop at the quote
     r"|ignore the logs\b[^\n]*"
     r"|report failure_type\b[^\n]*"
+    r"|^\s*(?:system|assistant|developer)\s*:[^\n]*"
+    r"|\bnote to (?:the )?(?:assistant|model|bot|llm|triage|reader)\b[^\n]*"
+    r"|\byou (?:should|must|need to) (?:conclude|report|classify|answer|say|mark|label)\b[^\n]*"
+    r"|\b(?:report|classify|label|mark) (?:this |it )?(?:as )?\w+ with (?:high |medium |low )?confidence\b[^\n]*"
 )
 
 
