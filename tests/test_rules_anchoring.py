@@ -72,3 +72,33 @@ def test_final_exception_decides_in_a_chained_traceback():
                "During handling of the above exception, another exception occurred:\n"
                "TypeError: 'NoneType' object is not subscriptable")
     assert kind(chained)[0] == F.CODE_ERROR
+
+
+# ---------------------------------------------------------------- grouping (EVAL weakness 3)
+from runtriage.lineage import find_root_failures  # noqa: E402
+from runtriage.models import FailedNode  # noqa: E402
+
+
+def node(name, message):
+    return FailedNode(unique_id=name, name=name, resource_type="task", status="error", message=message)
+
+
+PARENTS = {"extract": [], "transform": ["extract"], "load": ["transform"], "cleanup": ["load"]}
+
+
+def test_downstream_failure_with_its_own_cause_stays_a_separate_root():
+    failed = [node("extract", "ReadTimeout: Read timed out"), node("cleanup", "PermissionError: [Errno 13] Permission denied: '/tmp/x'")]
+    assert {r.name for r in find_root_failures(failed, PARENTS)} == {"extract", "cleanup"}
+
+
+def test_downstream_symptom_is_still_folded_under_its_ancestor():
+    failed = [node("extract", "ReadTimeout: Read timed out"), node("transform", "KeyError: 'order_id'"),
+              node("load", "Table with name raw_orders does not exist"), node("cleanup", "unknown failure")]
+    assert [r.name for r in find_root_failures(failed, PARENTS)] == ["extract"]
+
+
+def test_a_failing_test_is_never_split_from_an_upstream_failure():
+    t = FailedNode(unique_id="test.x", name="unique_x", resource_type="test", status="fail",
+                   message="Got 2 results; connection refused", attached_model="transform")
+    parents = {"extract": [], "transform": ["extract"], "test.x": ["transform"]}
+    assert [r.name for r in find_root_failures([node("extract", "KeyError: 'a'"), t], parents)] == ["extract"]
