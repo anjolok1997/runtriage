@@ -18,6 +18,6 @@ jobs:
       - run: pip install dbt-core dbt-duckdb   # use your own adapter
       - run: dbt deps && dbt build
       - if: failure()
-        uses: anjolok1997/runtriage@v0.3.0
+        uses: anjolok1997/runtriage@v0.4.0
         with:
           project-dir: "."

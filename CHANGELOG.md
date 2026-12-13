@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — unreleased
+
+*Prepared, not tagged: the exit codes of `diagnose` and `index` changed, and the Action has a new input, so this is a minor version.*
 
 ### Fixed
 - **A crash no longer looks like a finding.** Unexpected errors exit 2 with a one-line

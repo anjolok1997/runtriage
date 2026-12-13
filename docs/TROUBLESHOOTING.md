@@ -74,4 +74,4 @@ cache `.runtriage/`), or runtriage starts from empty each time.
   is wrong. The build stays green; set `fail-on-no-run: "true"` to fail it instead.
 - No pull request comment: the job needs `permissions: pull-requests: write`, and a pull
   request from a fork gets a read-only token, so only the job summary is written.
-- Pin the action to a tag: `anjolok1997/runtriage@v0.3.0`.
+- Pin the action to a tag: `anjolok1997/runtriage@v0.4.0`.

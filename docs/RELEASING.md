@@ -26,8 +26,9 @@ differ, or if the install and Action examples pin a different tag.
 
 - [ ] **[local]** Pick the number. A change to exit codes, CLI or Action inputs is a minor bump
   while the major version is 0.
-- [ ] **[local]** Set both versions. Rename the CHANGELOG "Unreleased" heading to
-  `## X.Y.Z — YYYY-MM-DD` and add a fresh empty "Unreleased" above it.
+- [ ] **[local]** Set both versions. In the CHANGELOG, change the heading `## X.Y.Z — unreleased`
+  to `## X.Y.Z — YYYY-MM-DD` (the release date) and delete the "Prepared, not tagged" line.
+  0.4.0 is already prepared this way: version, pins and changelog heading are set, and it is not tagged.
 - [ ] **[local]** Update the pinned tag in `README.md` (`pip install "git+...@vX.Y.Z"` and the
   Action example), `docs/TROUBLESHOOTING.md`, and `examples/dbt-ci-with-runtriage.yml`.
 - [ ] **[local]** Re-read the README status block. It must say what is verified and what is not,
@@ -68,7 +69,8 @@ scripts/smoke_install.sh dist/runtriage-X.Y.Z.tar.gz
 
 - [ ] **[needs approval]** Push the branch and open a pull request. CI must pass on GitHub,
   including the new `package` job, which has not run there yet.
-- [ ] **[needs approval]** Merge to `main`.
+- [ ] **[needs approval]** Merge to `main`. The README and example pin `@vX.Y.Z`, a tag that does
+  not exist until the next step, so tag straight after merging.
 - [ ] **[needs approval]** Create the tag from the merge commit and push it:
   `git tag -a vX.Y.Z -m "runtriage X.Y.Z" && git push origin vX.Y.Z`. A pushed tag is hard to
   retract once anyone has pinned it.

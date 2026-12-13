@@ -2,7 +2,7 @@
 
 **Find out why a pipeline run failed, in five lines.** runtriage reads a failed run from your orchestrator, works out which failure is the real one, and tells you the likely cause and what to do. Common errors are recognised offline by rules; the rest are investigated by an LLM agent with read-only tools.
 
-> **Status: v0.3** — what changed: [CHANGELOG](CHANGELOG.md); what is verified and what is next: [progress](docs/PROGRESS.md)
+> **Status: v0.4.0, prepared but not released or tagged (the pins below name a tag that does not exist yet)** — what changed: [CHANGELOG](CHANGELOG.md); what is verified and what is next: [progress](docs/PROGRESS.md)
 > - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, recurrence and `resolve`, anomaly checks (through dbt, or against a SQLite file end to end), the MCP server over stdio.
 > - **Built, tested offline only:** the agent loop and the Groq, Gemini, Claude, and OpenRouter providers, Slack alerts, reading runs from live Dagster and Airflow APIs, database checks through SQLAlchemy, and the Linear, Jira, Notion and GitHub connectors. Their tests use scripted replies and recorded API shapes. One local Ollama model has a recorded run on the synthetic shop zoo; see Evaluation. That run's verifier was the same model. Groq, Gemini, Claude, OpenRouter, Slack, live Dagster and Airflow, and the issue-tracker connectors have not been called against their services.
 > - **Built, only partly tested:** the GitHub Action. Its shell step is tested against a stand-in `runtriage`, and the action file parses, but it has not run on a real GitHub runner. The `Dockerfile` has never been built: Docker was not available while it was written.
@@ -72,7 +72,7 @@ report layers never mention Dagster or dbt.
 ## Quickstart
 
 ```bash
-pip install "git+https://github.com/anjolok1997/runtriage@v0.3.0"   # Python 3.10 or newer; not on PyPI yet
+pip install "git+https://github.com/anjolok1997/runtriage@v0.4.0"   # Python 3.10 or newer; not on PyPI yet
 runtriage --version
 ```
 
@@ -154,7 +154,7 @@ default, and a full 60k-token run on the priciest models comes close to it.
 and [`action.yml`](action.yml). The rules layer needs no secrets, so it also works on pull
 requests from forks — see [design §2, G6](docs/DESIGN.md#2-goals-and-non-goals).
 
-Pin the action to a release tag (`anjolok1997/runtriage@v0.3.0`), not `main`. It needs Python 3
+Pin the action to a release tag (`anjolok1997/runtriage@v0.4.0`), not `main`. It needs Python 3
 and the `gh` CLI on the runner (both are on `ubuntu-latest`), and a job with
 `pull-requests: write` permission to post the comment. Give the job only `contents: read` and
 `pull-requests: write`, trigger it on `pull_request` and never on `pull_request_target` with a
@@ -233,7 +233,9 @@ no API key. They were not produced by Docker, Postgres, or a live model.
 `demo_shop/baseline_rules.json` is that run. CI runs it again on every push
 and fails if a case gets worse.
 
-Rules path, offline, no API key, as recorded in `demo_shop/baseline_rules.json` before the 0.4 rules changes (re-running it needs dbt, which has not been done since those changes; CI does it): 19 of 24 category-correct, 19 of 24 exact (failure type, model, and column), 14 of 24 both correct and high confidence.
+Recorded before the 0.4 rules changes: re-running it needs dbt, which has not been done since those changes (CI does it on every push).
+
+Rules path, offline, no API key: 19 of 24 category-correct, 19 of 24 exact (failure type, model, and column), 14 of 24 both correct and high confidence.
 
 On the 5 cases labelled beyond the rules layer, 5 stayed below a high-confidence answer, and 0 were confident and wrong.
 
@@ -638,7 +640,7 @@ shaped this way — the alternatives rejected, the trust model, and what is stil
 see the [design doc](docs/DESIGN.md).*
 
 Seven layers. Everything below the run record is orchestrator-neutral, and everything
-above the agent boundary is free and offline — so most diagnoses never reach a model.
+above the agent boundary is free and offline — so a diagnosis the rules recognise never reaches a model (how many of yours that is has not been measured).
 
 ```mermaid
 flowchart TB
