@@ -28,6 +28,19 @@
   missing task log no longer aborts the read, and logs are requested as text.
 
 ### Added
+- **Fewer wrong answers from the rules** (offline eval, 48 original cases: right 64% to 79%,
+  high-confidence answers that were wrong 3 of 30 to 0 of 30). HTTP 401, 403 and 429 count
+  only in an HTTP context ("row 429" and "Key (id)=(401)" no longer read as errors); rate-limit,
+  auth, timeout and connection words are ignored inside a `KeyError`, `TypeError` or
+  `AttributeError`. New signatures: SIGKILL (medium), HTTP 403, disk full, SQL syntax error,
+  duplicate key, and code errors. New failure types `disk_full` and `code_error`.
+- **Grouping:** a downstream step with its own permission, auth, rate-limit, timeout,
+  connection, memory or disk error (for example a `trigger_rule=all_done` cleanup task) is
+  reported separately instead of being folded under the upstream failure.
+- Instruction-like text in an error (`system:` lines, html comments, "note to the assistant",
+  "you should conclude ...") is no longer read as error text.
+- Eval set grown from 48 to 71 cases (prompt injection, truncated and missing run files);
+  see [docs/EVAL.md](docs/EVAL.md). Agent and verifier are still unscored.
 - Retries with backoff (honouring `Retry-After`, capped at 30 s) on timeouts, 429 and 5xx
   for model providers, Dagster, Airflow, Linear, Jira, Notion and GitHub.
 - `RUNTRIAGE_MAX_TOTAL_COST` (default $1.00): a spend limit across all root causes of one
