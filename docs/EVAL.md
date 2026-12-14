@@ -90,7 +90,7 @@ Missed,0
 | Needs the agent | 30% of diagnoses, worst case about $5.25 for the set |
 | Calibration error (nominal 0.9/0.6/0.3) | 0.20, worse than v0.3 (0.12) |
 
-The calibration figure is worse because every answer the tool stated is now right, so the metric charges it for not saying "high" more often. It is not a sign of more wrong answers. The nominal levels are an assumption.
+Inferred, not tested separately: the calibration figure is worse because every answer the tool stated is now right, so the metric charges it for not saying "high" more often. It is not a sign of more wrong answers. The nominal levels are an assumption.
 
 The rules also stay the same on the 12 loader faults of `demo_shop` (checked by running the old and new rules on the same messages). The other 12 shop cases need dbt, which is not installed here, so `runtriage bench --check-baseline` (19 of 24) was **not** re-run. Run it where dbt is available before a release.
 
