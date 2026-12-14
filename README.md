@@ -365,7 +365,7 @@ failures (Dagster, Airflow, dbt, prompt-injection text, truncated or missing run
 4 healthy runs). On the rules alone, in the last local run: 85% of root causes right, 96%
 right or one step off, 0 of 45 high-confidence answers wrong, 0 of 4 healthy runs flagged.
 The cases and the fixes were written by the same author, the files are synthetic, and the
-sample is small (a case is about 1.5 points), so this is a regression check, not a measure
+sample is small (a case is about 1.4 points), so this is a regression check, not a measure
 of accuracy on your pipelines. The agent and the verifier are not scored there. Details and
 open weaknesses: [docs/EVAL.md](docs/EVAL.md).
 

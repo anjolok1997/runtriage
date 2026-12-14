@@ -78,9 +78,6 @@ jobs:
             shop_bench.json
             shop_bench.md
 
-  # What a new user gets from pip: build the wheel and sdist, check their metadata, then install
-  # each into an empty virtual environment and run the quickstart (scripts/smoke_install.sh).
-  # Nothing is published from here.
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
