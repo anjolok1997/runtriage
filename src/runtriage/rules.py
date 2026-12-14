@@ -35,15 +35,11 @@ def _http(code: int) -> str:
             rf"|\boccurred \({code}\))")
 
 
-# Exceptions that report a bug in code or a missing key. Words such as "timeout" or
-# "unauthorized" inside them name a variable or an argument, not a remote failure.
 CODE_EXCEPTIONS = (
     "KeyError", "TypeError", "AttributeError", "NameError", "IndexError", "UnboundLocalError",
     "ImportError", "ModuleNotFoundError", "ZeroDivisionError",
 )
 _EXC_LINE = re.compile(r"^\s*(?:[\w.]+\.)?(?P<exc>\w+(?:Error|Exception))\b\s*:", re.MULTILINE)
-# Signatures that read a remote failure out of free text. They do not apply when the
-# final exception is one of CODE_EXCEPTIONS.
 _REMOTE_FIXES = {"rate_limited", "auth_failed", "timeout", "connection", "forbidden"}
 
 SIGNATURES: list[Signature] = [
@@ -65,18 +61,14 @@ SIGNATURES: list[Signature] = [
     Signature(FailureType.TYPE_MISMATCH, r"Bad (?P<type>\w+) value", "type_mismatch"),  # BigQuery
     # Permissions
     Signature(FailureType.PERMISSION_DENIED, r"(permission denied|Access ?Denied|insufficient privileges)", "permission"),
-    # Disk, SQL syntax and kill signals
     Signature(FailureType.DISK_FULL, r"(no space left on device|\[Errno 28\]|disk (?:is )?full|disk quota exceeded)", "disk_full"),
     Signature(FailureType.COMPILATION_ERROR, r"(syntax error at or near|Parser Error: syntax error|Syntax error: (?:Expected|Unexpected)|SQL compilation error:\s*syntax error|error in your SQL syntax)", "sql_syntax"),
     Signature(FailureType.OUT_OF_MEMORY, r"(Negsignal\.SIGKILL|killed by signal 9|received SIGKILL|exit(?:ed)? (?:with )?(?:return )?code -9\b)", "sigkill", Confidence.MEDIUM),
-    # A duplicate key on load: the data repeats a key. Upstream data decides the fix, so medium.
     Signature(FailureType.SOURCE_DATA_DUPLICATES, r"(duplicate key value violates unique constraint|Duplicate entry '|UniqueViolation|Duplicate row detected)", "duplicate_key", Confidence.MEDIUM, True),
-    # Code bugs: the final exception is a TypeError, AttributeError or similar
     Signature(FailureType.CODE_ERROR, r"^\s*(?:[\w.]+\.)?(?P<exc>TypeError|AttributeError|NameError|UnboundLocalError|ImportError|ModuleNotFoundError)\b\s*:", "code_error", Confidence.MEDIUM, True),
     # Generic: any step that calls an API, reads a file or runs code
     Signature(FailureType.RATE_LIMITED, rf"({_http(429)}|rate.?limit(?:ed|ing)?\b|too many requests|quota exceeded)", "rate_limited"),
     Signature(FailureType.AUTH_FAILED, rf"({_http(401)}|unauthori[sz]ed|token (has )?expired|invalid (credentials|api key)|authentication failed|incorrect (?:user ?name|password)|password authentication failed)", "auth_failed"),
-    # HTTP 403 (after rate limits and auth, which can also arrive as a 403): the credentials are known but lack access. Could also be a bad token, so medium.
     Signature(FailureType.PERMISSION_DENIED, rf"({_http(403)}|\bForbidden\b)", "forbidden", Confidence.MEDIUM),
     Signature(FailureType.TIMEOUT, r"(timed out|timeout|deadline exceeded)", "timeout"),
     Signature(FailureType.CONNECTION_ERROR, r"(connection (refused|reset|aborted)|name or service not known|temporary failure in name resolution|max retries exceeded)", "connection"),

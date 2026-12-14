@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .models import FailedNode, FailureType
+from .rules import match_message
 
 
 def ancestors(step_id: str, parents: dict[str, list[str]]) -> set[str]:
@@ -35,9 +36,6 @@ def subject(node: FailedNode) -> str:
     return node.attached_model or node.unique_id
 
 
-# A failure with its own cause of this kind is not a consequence of an upstream failure:
-# the step ran (for example with trigger_rule=all_done) and met its own problem.
-# Symptoms (missing input, bad payload, empty input, failed checks) stay folded.
 INDEPENDENT_TYPES = {
     FailureType.PERMISSION_DENIED, FailureType.AUTH_FAILED, FailureType.RATE_LIMITED, FailureType.TIMEOUT,
     FailureType.CONNECTION_ERROR, FailureType.OUT_OF_MEMORY, FailureType.DISK_FULL,
@@ -45,8 +43,6 @@ INDEPENDENT_TYPES = {
 
 
 def has_own_cause(node: FailedNode) -> bool:
-    from .rules import match_message  # rules imports models only; imported here to keep lineage light
-
     hit = match_message(node.message or "")
     return bool(hit and hit[0].failure_type in INDEPENDENT_TYPES)
 
