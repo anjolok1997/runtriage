@@ -155,7 +155,7 @@ def _fetch_live(args: argparse.Namespace) -> dict | None:
     return None
 
 
-EXIT_NO_RUN = 3  # nothing to diagnose yet: not a crash, not a finding (the Action treats it as a warning)
+EXIT_NO_RUN = 3
 
 
 def cmd_diagnose(args: argparse.Namespace) -> int:
@@ -258,7 +258,7 @@ def cmd_index(args: argparse.Namespace) -> int:
     if not chunks:
         print("Nothing to index. Set LINEAR_API_KEY, JIRA_API_TOKEN, NOTION_API_KEY or GITHUB_REPO, or pass --incidents.",
               file=sys.stderr)
-        return 2  # 1 means "failures found"; an index that could not be built is runtriage not working
+        return 2
 
     save_chunks(chunks, args.output)
     print(f"Index saved to {args.output} ({len(chunks)} chunks)", file=sys.stderr)

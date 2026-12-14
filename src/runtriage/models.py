@@ -69,7 +69,7 @@ class RunContext:
     parse_error: str | None = None  # set when dbt failed before running any node
     log_excerpt: str = ""
     run_results_stale: bool = False
-    run_results_error: str | None = None  # run_results.json exists but cannot be read (truncated, not JSON)
+    run_results_error: str | None = None
     manifest: dict[str, Any] | None = None
 
     @property

@@ -5,7 +5,7 @@ from runtriage.cli import main
 
 
 def test_diagnose_in_a_folder_without_a_dbt_run_says_so(tmp_path, capsys):
-    assert main(["diagnose", "--project-dir", str(tmp_path), "--no-record"]) == 3  # 3, not 2: the Action treats it as a warning
+    assert main(["diagnose", "--project-dir", str(tmp_path), "--no-record"]) == 3
     err = capsys.readouterr().err
     assert "No dbt run found" in err
     assert "run_results.json" in err

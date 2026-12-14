@@ -99,7 +99,7 @@ def collect(project_dir: str | Path, target_dir: str = "target", log_path: str |
     nodes = (manifest or {}).get("nodes", {})
     for r in run_results.get("results") or []:
         if not isinstance(r, dict) or not r.get("unique_id"):
-            continue  # a malformed entry must not hide the others
+            continue
         if r.get("status") == "skipped":
             ctx.skipped.append(r["unique_id"])
             continue

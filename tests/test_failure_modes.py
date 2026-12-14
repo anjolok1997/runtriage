@@ -18,7 +18,7 @@ def _project(tmp_path, run_results_text):
 
 
 def test_a_truncated_run_results_file_is_an_error_not_a_green_run(tmp_path, capsys):
-    text = json.dumps(FAILED)[:-15]  # the writer was killed half way
+    text = json.dumps(FAILED)[:-15]
     assert main(["diagnose", "--project-dir", _project(tmp_path, text), "--no-record"]) == 2
     err = capsys.readouterr().err
     assert "run_results.json" in err and "No failures found" not in err
@@ -57,7 +57,6 @@ def test_slack_timeout_is_reported_not_raised():
     assert "could not reach Slack" in notify.post_slack({"text": "x"}, "https://hooks.example/x", client=client)
 
 
-# ---------- live clients and CLI exit codes ----------
 
 def _patch_client(monkeypatch, handler):
     real = httpx.Client
