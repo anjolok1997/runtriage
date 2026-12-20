@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -357,13 +358,11 @@ def cmd_resolve(args: argparse.Namespace) -> int:
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
-    try:
-        import mcp  # noqa: F401  (the import inside serve() is lazy, so check it here)
-
-        from .mcp_server import serve
-    except ImportError:
+    if importlib.util.find_spec("mcp") is None:
         print('The MCP server needs the mcp package: pip install "runtriage[mcp]"', file=sys.stderr)
         return 2
+    from .mcp_server import serve
+
     serve()
     return 0
 
