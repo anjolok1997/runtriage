@@ -117,8 +117,9 @@ Trusted Publishing lets GitHub Actions publish without a stored token.
 ## 6. Docker image
 
 - [ ] **[local]** The `Dockerfile` builds and passes the step-3 run (not yet done).
-- [ ] **[local]** Pin the base image by digest (the `Dockerfile` header says how). That needs a
-  registry lookup, so do it with the maintainer's agreement.
+- [ ] **[local]** Pin the base image by digest: `FROM python:3.12-slim@sha256:<digest>`, where the digest comes from
+  `docker buildx imagetools inspect python:3.12-slim`. That needs a registry lookup, so do it with the
+  maintainer's agreement.
 - [ ] **[needs approval]** Decide where it lives (GitHub Container Registry or Docker Hub), or
   whether to ship only the `Dockerfile`. Not decided.
 - [ ] **[needs approval]** `docker push` the image, tagged `X.Y.Z` (and `latest` only if wanted).

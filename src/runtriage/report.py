@@ -23,7 +23,6 @@ def _one_line(text: str, limit: int = MAX_LINE) -> str:
 def _where(d: Diagnosis) -> str:
     if not d.model:
         return "unknown location"
-    # Names come from the run data: keep a newline in one from starting a new line or heading.
     return _one_line(d.model + (f".{d.column}" if d.column else ""), 120)
 
 

@@ -39,8 +39,6 @@ DENIED_FUNCTIONS = frozenset("""
     cursor_to_xml schema_to_xml database_to_xml
 """.split())
 DENIED_PREFIXES = ("system$", "xp_", "pg_ls_", "dblink", "pg_advisory", "pg_try_advisory")
-# Catalog tables and views that hold credentials, other sessions' queries or server settings.
-# A SELECT on them is not a write, but it leaks secrets the agent has no reason to read.
 DENIED_TABLES = frozenset("""
     pg_shadow pg_authid pg_stat_activity pg_user_mappings pg_user_mapping pg_settings pg_file_settings
     pg_hba_file_rules pg_stat_ssl pg_stat_gssapi
