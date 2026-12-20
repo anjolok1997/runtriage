@@ -22,6 +22,8 @@ jobs:
           python-version: "3.12"
       - run: pip install ruff
       - run: ruff check src tests
+      - name: No lint or type suppressions
+        run: "! grep -rnE '# *(noqa|type: *ignore)' src tests"
 
   # The oldest and newest supported Pythons, with every optional integration installed.
   core-and-dagster:
