@@ -814,4 +814,5 @@ python -m pytest
 
 ## Licence
 
-Apache 2.0
+Open source under the [Apache License 2.0](LICENSE). Contributions are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
