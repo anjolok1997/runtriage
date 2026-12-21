@@ -15,6 +15,8 @@ from typing import Any
 import httpx
 
 from ..harness import LLMProvider, LLMResponse, ToolCall
+from ..retry import send
+from ..tools import MALFORMED
 
 
 @dataclass(frozen=True)
@@ -72,10 +74,13 @@ class OpenAICompatProvider(LLMProvider):
                 "name": t["name"], "description": t["description"], "parameters": t["parameters"]}} for t in tools]
             payload["tool_choice"] = "auto"
 
-        resp = self.client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
+        resp = send(self.client, "post", f"{self.base_url}/chat/completions", headers=headers, json=payload)
         resp.raise_for_status()
-        data = resp.json()
-        message = data["choices"][0]["message"]
+        try:
+            data = resp.json()
+            message = data["choices"][0]["message"]
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise RuntimeError(f"{self.provider} returned an unexpected reply: {resp.text[:200]!r}") from e
         usage = data.get("usage") or {}
         input_tokens = usage.get("prompt_tokens", 0)
         output_tokens = usage.get("completion_tokens", 0)
@@ -85,9 +90,14 @@ class OpenAICompatProvider(LLMProvider):
         for i, tc in enumerate(message.get("tool_calls") or []):
             args = tc["function"].get("arguments")
             if isinstance(args, str):
-                args = json.loads(args) if args.strip() else {}
+                try:
+                    args = json.loads(args) if args.strip() else {}
+                except json.JSONDecodeError:
+                    args = {MALFORMED: args}  # the tool call tells the model; one bad call is not fatal
+            if not isinstance(args, dict):
+                args = {MALFORMED: str(args)}
             tool_calls.append(ToolCall(id=tc.get("id") or f"call_{i}", name=tc["function"]["name"],
-                                       arguments=args or {}))
+                                       arguments=args))
 
         return LLMResponse(
             text=message.get("content"),

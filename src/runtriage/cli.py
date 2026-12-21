@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -13,6 +14,7 @@ from .guardrails import Budget
 from .knowledge import BM25Index, Chunk, SearchIndex, chunks_from_incidents, gather_chunks, load_chunks, save_chunks
 from .lineage import find_root_failures
 from .models import Diagnosis, FailedNode, RunContext
+from .redact import scrub
 
 DEFAULT_INDEX = ".runtriage/index.json"
 
@@ -44,6 +46,17 @@ def _knowledge(ctx: RunContext, index_path: str, note: Callable[[str], None] = _
         return bm25
 
 
+DEFAULT_TOTAL_COST_USD = 1.0
+
+
+def total_cost_cap() -> float:
+    """Most USD one command may spend on models across all its root causes (RUNTRIAGE_MAX_TOTAL_COST)."""
+    try:
+        return max(float(os.environ.get("RUNTRIAGE_MAX_TOTAL_COST", DEFAULT_TOTAL_COST_USD)), 0.0)
+    except ValueError:
+        return DEFAULT_TOTAL_COST_USD
+
+
 def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namespace,
               note: Callable[[str], None] = _stderr) -> list[Diagnosis]:
     """Hand symptoms and unknowns to the agent, then optionally to a second model.
@@ -62,12 +75,31 @@ def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namesp
         return diagnoses
 
     index = _knowledge(ctx, args.index, note)
-    trace = Trace(args.trace)
+    try:
+        trace = Trace(args.trace)
+    except OSError as e:
+        note(f"warning: cannot write the agent trace ({e}); continuing without one.")
+        trace = Trace(os.devnull)
     no_data = resolve_no_data(getattr(args, "no_data", None))
     if no_data:
         note("note: row data hidden from the model (CI detected or --no-data); only aggregate queries run.")
-    diagnoses = [run_agent(Toolbox(ctx=ctx, index=index, budget=Budget(), no_data=no_data), provider, trace, hint=d)
-                 if d.needs_agent else d for d in diagnoses]
+    cap = total_cost_cap()
+    spent = 0.0
+    escalated: list[Diagnosis] = []
+    for d in diagnoses:
+        if not d.needs_agent:
+            escalated.append(d)
+        elif spent >= cap:  # each diagnosis has its own cap; this one bounds the whole run
+            note(f"note: spend limit for this run reached (${cap:g}); {d.model} keeps its rules-layer result.")
+            escalated.append(d)
+        else:
+            try:
+                d = run_agent(Toolbox(ctx=ctx, index=index, budget=Budget(), no_data=no_data), provider, trace, hint=d)
+                spent += d.cost_usd
+            except Exception as e:  # one failed investigation must not hide the others
+                note(f"warning: the agent failed for {d.model} ({type(e).__name__}: {e}); keeping the rules-layer result.")
+            escalated.append(d)
+    diagnoses = escalated
     unfinished = [d.model for d in diagnoses if d.needs_agent]
     if unfinished:
         note(f"note: the agent could not finish for {', '.join(map(str, unfinished))}; "
@@ -83,9 +115,10 @@ def _escalate(ctx: RunContext, diagnoses: list[Diagnosis], args: argparse.Namesp
             return diagnoses
         verified = []
         for d in diagnoses:
-            if d.source == "agent":
+            if d.source == "agent" and spent < cap:
                 result = verify_diagnosis(d, ctx, verifier)
                 note(f"note: second opinion on {d.model} ({args.verify_model}): {result.verdict} - {result.reason}")
+                spent += result.cost_usd
                 d = apply_verification(d, result)
             verified.append(d)
         diagnoses = verified
@@ -123,6 +156,9 @@ def _fetch_live(args: argparse.Namespace) -> dict | None:
     return None
 
 
+EXIT_NO_RUN = 3
+
+
 def cmd_diagnose(args: argparse.Namespace) -> int:
     if args.airflow and not args.dag_id:
         print("--airflow needs --dag-id (the DAG whose run to diagnose).", file=sys.stderr)
@@ -130,20 +166,37 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     try:
         live = _fetch_live(args)
     except Exception as e:  # unreachable instance, bad token, no failed run...
-        print(f"Could not read the run: {e}", file=sys.stderr)
+        print(f"Could not read the run: {scrub(str(e))}", file=sys.stderr)
         return 2
     if live is not None:
         from .adapters.record import context_from_record, write_record
 
-        if args.save_record:
-            write_record(live, args.save_record)
-        ctx = context_from_record(live, args.project_dir)
+        try:
+            if args.save_record:
+                write_record(live, args.save_record)
+            ctx = context_from_record(live, args.project_dir)
+        except (OSError, ValueError) as e:
+            print(f"Could not use the run read from the orchestrator: {e}", file=sys.stderr)
+            return 2
     elif args.run:
         from .adapters.record import load_record
 
-        ctx = load_record(args.run)
+        try:
+            ctx = load_record(args.run)
+        except (OSError, ValueError) as e:  # missing file, bad JSON, a step without an id...
+            print(f"Could not read the run record {args.run}: {e}", file=sys.stderr)
+            return 2
     else:
         ctx = collect(args.project_dir, target_dir=args.target_dir, log_path=args.log)
+        if ctx.run_results_error and not ctx.parse_error:
+            print(f"Could not read the dbt run: {ctx.run_results_error}", file=sys.stderr)
+            return 2
+        results_file = Path(args.project_dir) / args.target_dir / "run_results.json"
+        if not ctx.parse_error and not results_file.exists():
+            print(f"No dbt run found: {results_file} does not exist. Run `dbt build` first, point "
+                  "--project-dir at your dbt project, or read a run with --run, --dagster or --airflow.",
+                  file=sys.stderr)
+            return EXIT_NO_RUN
     if ctx.run_results_stale and not ctx.parse_error:
         print("warning: run_results.json is older than the latest log; results may be from a previous run.",
               file=sys.stderr)
@@ -206,7 +259,7 @@ def cmd_index(args: argparse.Namespace) -> int:
     if not chunks:
         print("Nothing to index. Set LINEAR_API_KEY, JIRA_API_TOKEN, NOTION_API_KEY or GITHUB_REPO, or pass --incidents.",
               file=sys.stderr)
-        return 1
+        return 2
 
     save_chunks(chunks, args.output)
     print(f"Index saved to {args.output} ({len(chunks)} chunks)", file=sys.stderr)
@@ -250,14 +303,14 @@ def run_checks(args: argparse.Namespace, record_history: bool = True,
     if not Path(args.checks).exists():
         note(f"Checks config not found: {args.checks}")
         return 2, ""
-    checks = anomalies.load_checks(args.checks)
-    history = anomalies.load_history(args.history)
     url = getattr(args, "database_url", None)
     try:
+        checks = anomalies.load_checks(args.checks)
         query = anomalies.sql_query(url) if url else anomalies.dbt_query(args.project_dir, args.profiles_dir)
     except anomalies.CheckError as e:
         note(f"Checks could not run: {e}")
         return 2, ""
+    history = anomalies.load_history(args.history)
     found, errors = anomalies.run_anomaly_checks(checks, query, history)
     if record_history:
         anomalies.save_history(history, args.history)
@@ -305,11 +358,11 @@ def cmd_resolve(args: argparse.Namespace) -> int:
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
-    try:
-        from .mcp_server import serve
-    except ImportError:
+    if importlib.util.find_spec("mcp") is None:
         print('The MCP server needs the mcp package: pip install "runtriage[mcp]"', file=sys.stderr)
         return 2
+    from .mcp_server import serve
+
     serve()
     return 0
 
@@ -409,7 +462,17 @@ def main(argv: list[str] | None = None) -> int:
     m.set_defaults(func=cmd_mcp)
 
     args = p.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as e:
+        # Exit 1 means "a failure was found"; a crash of runtriage itself must not look like that.
+        if os.environ.get("RUNTRIAGE_DEBUG"):
+            raise
+        print(f"runtriage: unexpected error: {type(e).__name__}: {e} "
+              "(set RUNTRIAGE_DEBUG=1 for the traceback)", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

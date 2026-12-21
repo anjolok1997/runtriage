@@ -1,7 +1,9 @@
 """Read a run from a running Dagster webserver (or Dagster+) through its GraphQL API.
 
 STATUS: the queries follow Dagster's documented GraphQL schema and are tested against
-recorded response shapes; they have NOT been run against a real instance yet.
+recorded response shapes. Verified against a real local Dagster 1.13.29 webserver (latest
+failed run, a given --run-id, unknown run, unreachable server): see
+scripts/validate_dagster_live.sh. Not tried against Dagster+ (token auth).
 
     runtriage diagnose --dagster http://localhost:3000            # latest failed run
     runtriage diagnose --dagster http://localhost:3000 --run-id 71c657e1
@@ -16,6 +18,7 @@ from typing import Any
 import httpx
 
 from ..lineage import descendants
+from ..retry import send
 from .dagster import _user_location
 from .record import FORMAT
 
@@ -49,12 +52,18 @@ class _Client:
         self.client = client or httpx.Client(timeout=30.0)
 
     def query(self, query: str, field: str, **variables: Any) -> dict[str, Any]:
-        resp = self.client.post(self.endpoint, json={"query": query, "variables": variables}, headers=self.headers)
+        resp = send(self.client, "post", self.endpoint, json={"query": query, "variables": variables},
+                    headers=self.headers)
         resp.raise_for_status()
-        body = resp.json()
+        try:
+            body = resp.json()
+        except ValueError as e:  # e.g. an HTML login page instead of GraphQL
+            raise ValueError(f"Dagster did not return JSON from {self.endpoint}: {resp.text[:120]!r}") from e
         if body.get("errors"):
             raise ValueError(f"Dagster GraphQL error: {body['errors']}")
-        result = body["data"][field]
+        result = (body.get("data") or {}).get(field)
+        if not isinstance(result, dict):
+            raise ValueError(f"Dagster returned no {field} data")
         if result.get("__typename") in ("RunNotFoundError", "PythonError", "InvalidPipelineRunsFilterError"):
             raise ValueError(f"Dagster: {result.get('message')}")
         return result

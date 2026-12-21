@@ -11,13 +11,13 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "demo_shop"))
 
-import breaks  # noqa: E402
-import generate  # noqa: E402
-import warehouse  # noqa: E402
+import breaks
+import generate
+import warehouse
 
-from runtriage import rules  # noqa: E402
-from runtriage.adapters.record import context_from_record  # noqa: E402
-from runtriage.models import FailureType  # noqa: E402
+from runtriage import rules
+from runtriage.adapters.record import context_from_record
+from runtriage.models import FailureType
 
 HAS_DBT = shutil.which("dbt") is not None
 

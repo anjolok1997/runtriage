@@ -10,10 +10,13 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol
+
+from .state import atomic_write_text, read_json
 
 TOKEN = re.compile(r"[a-z0-9_]+")
 
@@ -50,7 +53,7 @@ def chunks_from_incidents(folder: str | Path) -> list[Chunk]:
     """One chunk per incident note (markdown files)."""
     out = []
     for path in sorted(Path(folder).glob("*.md")):
-        out.append(Chunk(id=path.stem, kind="incident", text=path.read_text(), source=str(path)))
+        out.append(Chunk(id=path.stem, kind="incident", text=path.read_text(errors="replace"), source=str(path)))
     return out
 
 
@@ -93,17 +96,17 @@ class BM25Index:
 
 def save_chunks(chunks: list[Chunk], path: str | Path) -> None:
     """Write the index `runtriage index` builds, for `runtriage diagnose` to read later."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"version": 1, "chunks": [asdict(c) for c in chunks]}, indent=2))
+    atomic_write_text(path, json.dumps({"version": 1, "chunks": [asdict(c) for c in chunks]}, indent=2))
 
 
 def load_chunks(path: str | Path) -> list[Chunk]:
     """Read a saved index. A missing file means no external sources were indexed."""
-    path = Path(path)
-    if not path.exists():
+    data = read_json(path, {})
+    try:
+        return [Chunk(**c) for c in data.get("chunks", [])]
+    except TypeError as e:  # entries that do not match the Chunk fields
+        print(f"warning: {path} has unusable entries ({e}); ignoring the saved index.", file=sys.stderr)
         return []
-    return [Chunk(**c) for c in json.loads(path.read_text()).get("chunks", [])]
 
 
 def gather_chunks(manifest: dict[str, Any] | None, incidents_dir: str | Path | None,

@@ -10,6 +10,11 @@ inputs:
   comment:
     description: Post the diagnosis as a pull request comment ("true" or "false").
     default: "true"
+  fail-on-no-run:
+    description: >-
+      Fail the step when no dbt run is found in project-dir (runtriage exit code 3).
+      By default this only prints a warning, so a workflow that runs before any dbt run stays green.
+    default: "false"
   github-token:
     description: Token used to post the comment. Needs pull-requests write permission.
     default: ${{ github.token }}
@@ -22,12 +27,16 @@ runs:
 
     - name: Diagnose
       shell: bash
+      env:
+        PROJECT_DIR: ${{ inputs.project-dir }}
+        FAIL_ON_NO_RUN: ${{ inputs.fail-on-no-run }}
       run: |
         code=0
-        runtriage diagnose --project-dir "${{ inputs.project-dir }}" --format markdown --output runtriage.md || code=$?
-        # 0: nothing failed. 1: a diagnosis was written. Those are the only successful
-        # outcomes. Exit 2 (bad invocation, unreadable run) and any other crash must
-        # fail this step; swallowing them makes the next line fail on a missing file.
+        runtriage diagnose --project-dir "$PROJECT_DIR" --format markdown --output runtriage.md || code=$?
+        if [ "$code" -eq 3 ] && [ "$FAIL_ON_NO_RUN" != "true" ]; then
+          echo "::warning title=runtriage::no dbt run found in ${PROJECT_DIR}, so there is nothing to diagnose. Run this step after dbt build, or set project-dir."
+          exit 0
+        fi
         if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
           echo "::error::runtriage diagnose failed with exit code ${code}. A completed diagnosis exits 0 when nothing failed and 1 when it reports failures; any other code is an error, so no report was posted."
           exit "$code"
@@ -43,4 +52,11 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
-      run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file runtriage.md
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: |
+        # A pull request from a fork gets a read-only token: a comment that cannot be posted
+        # must not fail the build.
+        [ -s runtriage.md ] || exit 0
+        gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file runtriage.md \
+          || echo "::warning title=runtriage::could not post the pull request comment (read-only token on a fork?)"

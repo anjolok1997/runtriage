@@ -11,7 +11,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "demo_shop"))
 
-from runtriage.bench import (  # noqa: E402
+from runtriage.bench import (
     calibration_sentence,
     evaluation_headline,
     injection_sentence,
@@ -21,8 +21,8 @@ from runtriage.bench import (  # noqa: E402
     score,
     validate_case,
 )
-from runtriage.models import Confidence, Diagnosis, FailureType  # noqa: E402
-import breaks  # noqa: E402
+from runtriage.models import Confidence, Diagnosis, FailureType
+import breaks
 
 
 def _diagnosis(**kwargs) -> Diagnosis:

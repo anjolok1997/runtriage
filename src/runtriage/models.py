@@ -16,6 +16,8 @@ class FailureType(str, Enum):
     TIMEOUT = "timeout"
     CONNECTION_ERROR = "connection_error"
     OUT_OF_MEMORY = "out_of_memory"
+    DISK_FULL = "disk_full"  # the worker or its storage ran out of space
+    CODE_ERROR = "code_error"  # a bug or an API change in code: TypeError, AttributeError, ImportError...
     BAD_PAYLOAD = "bad_payload"  # a field or key the code expected is missing or malformed
     EMPTY_INPUT = "empty_input"  # an upstream step succeeded but produced nothing
     CHECK_FAILED = "check_failed"  # a data check failed: a symptom, the cause is not known yet
@@ -67,6 +69,7 @@ class RunContext:
     parse_error: str | None = None  # set when dbt failed before running any node
     log_excerpt: str = ""
     run_results_stale: bool = False
+    run_results_error: str | None = None
     manifest: dict[str, Any] | None = None
 
     @property

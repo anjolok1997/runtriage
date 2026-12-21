@@ -6,7 +6,9 @@ from datetime import datetime
 from typing import Any, Iterator
 
 import httpx
+from urllib.parse import quote
 
+from ..retry import send
 from .base import Document, Source, parse_time
 
 NOTION_API_URL = "https://api.notion.com/v1"
@@ -36,12 +38,12 @@ class NotionSource(Source):
         }
 
     def _get(self, endpoint: str) -> dict[str, Any]:
-        resp = self.client.get(f"{NOTION_API_URL}{endpoint}", headers=self._headers())
+        resp = send(self.client, "get", f"{NOTION_API_URL}{endpoint}", headers=self._headers())
         resp.raise_for_status()
         return resp.json()
 
     def _post(self, endpoint: str, json: dict[str, Any]) -> dict[str, Any]:
-        resp = self.client.post(f"{NOTION_API_URL}{endpoint}", headers=self._headers(), json=json)
+        resp = send(self.client, "post", f"{NOTION_API_URL}{endpoint}", headers=self._headers(), json=json)
         resp.raise_for_status()
         return resp.json()
 
@@ -89,7 +91,7 @@ class NotionSource(Source):
         while True:
             endpoint = f"/blocks/{page_id}/children"
             if cursor:
-                endpoint += f"?start_cursor={cursor}"
+                endpoint += f"?start_cursor={quote(str(cursor), safe='')}"
 
             data = self._get(endpoint)
 

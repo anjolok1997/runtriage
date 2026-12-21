@@ -28,7 +28,7 @@ PARSE_ERROR_PATTERNS = [
 def _load_json(path: Path) -> dict[str, Any] | None:
     try:
         return json.loads(path.read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
         return None
 
 
@@ -68,7 +68,15 @@ def collect(project_dir: str | Path, target_dir: str = "target", log_path: str |
     ctx.log_excerpt = _excerpt(last_log)
 
     run_results = _load_json(run_results_path)
+    if run_results is None and run_results_path.exists():
+        ctx.run_results_error = (f"{run_results_path} is not valid JSON (empty or cut off: was dbt killed "
+                                 "while writing it?). Re-run dbt.")
+    elif run_results is not None and not isinstance(run_results, dict):
+        ctx.run_results_error = f"{run_results_path} does not look like a dbt run_results.json."
+        run_results = None
     manifest = _load_json(manifest_path)
+    if not isinstance(manifest, dict):
+        manifest = None
     ctx.manifest = manifest
 
     if run_results and log_file.exists():
@@ -89,7 +97,9 @@ def collect(project_dir: str | Path, target_dir: str = "target", log_path: str |
     ctx.run_id = (run_results.get("metadata") or {}).get("invocation_id")
 
     nodes = (manifest or {}).get("nodes", {})
-    for r in run_results.get("results", []):
+    for r in run_results.get("results") or []:
+        if not isinstance(r, dict) or not r.get("unique_id"):
+            continue
         if r.get("status") == "skipped":
             ctx.skipped.append(r["unique_id"])
             continue

@@ -13,13 +13,14 @@ from typing import Any, Iterator
 
 import httpx
 
+from ..retry import send
 from .base import Document, Source, parse_time
 
 API = "https://api.github.com"
 DEFAULT_DAYS = 90
 DEFAULT_MAX_PRS = 100
 NEXT_LINK = re.compile(r'<([^>]+)>;\s*rel="next"')
-REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
+REPO = re.compile(r"^[\w.-]+/[\w.-]+\Z")
 
 
 class GitHubSource(Source):
@@ -42,7 +43,7 @@ class GitHubSource(Source):
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        resp = self.client.get(url, params=params, headers=headers)
+        resp = send(self.client, "get", url, params=params, headers=headers)
         resp.raise_for_status()
         return resp
 

@@ -8,6 +8,7 @@ from typing import Any, Iterator
 
 import httpx
 
+from ..retry import send
 from .base import Document, Source, parse_time
 
 DEFAULT_LOOKBACK_DAYS = 365
@@ -48,7 +49,7 @@ class JiraSource(Source):
             "Authorization": self._auth_header(),
             "Accept": "application/json",
         }
-        resp = self.client.get(f"{self.base_url}{endpoint}", headers=headers, params=params)
+        resp = send(self.client, "get", f"{self.base_url}{endpoint}", headers=headers, params=params)
         resp.raise_for_status()
         return resp.json()
 

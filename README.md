@@ -2,11 +2,14 @@
 
 **Find out why a pipeline run failed, in five lines.** runtriage reads a failed run from your orchestrator, works out which failure is the real one, and tells you the likely cause and what to do. Common errors are recognised offline by rules; the rest are investigated by an LLM agent with read-only tools.
 
-> **Status: v0.3** — what changed: [CHANGELOG](CHANGELOG.md); what is verified and what is next: [progress](docs/PROGRESS.md)
-> - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, recurrence and `resolve`, anomaly checks (through dbt, or against a SQLite file end to end), the MCP server over stdio, GitHub Action.
+> **Status: v0.4.0, prepared but not released or tagged (the pins below name a tag that does not exist yet)** — what changed: [CHANGELOG](CHANGELOG.md); what is verified and what is next: [progress](docs/PROGRESS.md)
+> - **Working and tested:** neutral run record, Dagster and dbt adapters, rules layer, root-cause grouping, five-line report, recurrence and `resolve`, anomaly checks (through dbt, or against a SQLite file end to end), the MCP server over stdio.
 > - **Built, tested offline only:** the agent loop and the Groq, Gemini, Claude, and OpenRouter providers, Slack alerts, reading runs from live Dagster and Airflow APIs, database checks through SQLAlchemy, and the Linear, Jira, Notion and GitHub connectors. Their tests use scripted replies and recorded API shapes. One local Ollama model has a recorded run on the synthetic shop zoo; see Evaluation. That run's verifier was the same model. Groq, Gemini, Claude, OpenRouter, Slack, live Dagster and Airflow, and the issue-tracker connectors have not been called against their services.
+> - **Built, only partly tested:** the GitHub Action. Its shell step is tested against a stand-in `runtriage`, and the action file parses, but it has not run on a real GitHub runner. The `Dockerfile` has never been built: Docker was not available while it was written.
 > - **Sketch only:** Airflow callback adapter (unit-tested, not run against real Airflow).
 > - **Optional:** embedding search (`pip install "runtriage[embeddings]"`).
+
+*From a clone of this repository, with `pip install dagster`:*
 
 ```console
 $ python demo_dagster/run_scenario.py rate_limit run.json
@@ -36,7 +39,7 @@ $ runtriage diagnose --run run.json
 2. **One report per root cause.** Failures explained by a failing upstream step are grouped under it.
 3. **Honest about confidence.** A fix is stated only for high-confidence diagnoses. A symptom is labelled as a symptom.
 4. **Rules before models.** Known errors cost nothing and need no API key.
-5. **Read-only.** The agent's SQL is parsed and anything that is not a single `SELECT` is refused.
+5. **Read-only.** The agent's SQL is parsed and anything that is not a single `SELECT` is refused. That parser is a second line of defence. The real safeguard is a read-only database account, and for dbt projects a separate read-only dbt profile (see [Read-only database access](#read-only-database-access)).
 
 ## How it works
 
@@ -69,8 +72,32 @@ report layers never mention Dagster or dbt.
 ## Quickstart
 
 ```bash
-pip install git+https://github.com/anjolok1997/runtriage
+pip install "git+https://github.com/anjolok1997/runtriage@v0.4.0"   # Python 3.10 or newer; not on PyPI yet
+runtriage --version
 ```
+
+**Try it in one minute, with no orchestrator and no API key.** Save this failed run as
+`run.json` (the [run record](src/runtriage/adapters/record.py) format) and diagnose it:
+
+```bash
+cat > run.json << 'EOF'
+{"format": "runtriage/1", "source": "demo", "run_id": "demo-1", "steps": [
+  {"id": "raw_reviews", "kind": "asset", "status": "failed", "upstream": [],
+   "error_type": "RateLimitError", "error": "HTTP 429 Too Many Requests: retry after 60 seconds"},
+  {"id": "clean_reviews", "kind": "asset", "status": "skipped", "upstream": ["raw_reviews"]}
+]}
+EOF
+runtriage diagnose --run run.json --no-record    # prints the five-line report; exit code 1 = failures found
+```
+
+**Exit codes** (all commands): `0` nothing found, `1` failures or anomalies found and reported,
+`2` runtriage could not do its job (unreadable run, unreachable service, unexpected error),
+`3` `diagnose` found no dbt run to read. In a script, `runtriage diagnose || [ $? -eq 1 ]`
+treats a diagnosed failure as expected but still stops on `2`.
+
+The demo pipelines in this repository (`demo_dagster`, `demo_dbt`, `demo_shop`) are not part of
+the pip package: clone the repository to use them. Something not working? See
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 **Dagster** (in a failure hook, sensor or script):
 
@@ -127,6 +154,16 @@ default, and a full 60k-token run on the priciest models comes close to it.
 and [`action.yml`](action.yml). The rules layer needs no secrets, so it also works on pull
 requests from forks — see [design §2, G6](docs/DESIGN.md#2-goals-and-non-goals).
 
+Pin the action to a release tag (`anjolok1997/runtriage@v0.4.0`), not `main`. It needs Python 3
+and the `gh` CLI on the runner (both are on `ubuntu-latest`), and a job with
+`pull-requests: write` permission to post the comment. Give the job only `contents: read` and
+`pull-requests: write`, trigger it on `pull_request` and never on `pull_request_target` with a
+checkout of the pull request's code, and do not run the agent (`--agent`) on forks.
+
+If the step runs before any `dbt build` (no `target/run_results.json`), runtriage exits 3 and the
+action prints a warning and stays green. Set `fail-on-no-run: "true"` to fail the step instead. Any
+other non-zero exit from runtriage (2: it could not read the run) fails the step.
+
 **From a running Dagster or Airflow** (no run file needed):
 
 ```bash
@@ -140,6 +177,23 @@ the failed task's log: the last `SomeError: message` line in it.
 
 **Anything else:** write the [run record](src/runtriage/adapters/record.py) JSON yourself
 and pass it with `--run`.
+
+## Docker
+
+```bash
+docker build -t runtriage .
+docker run --rm -v "$PWD":/work:ro runtriage diagnose --run run.json --no-record
+```
+
+The image holds runtriage and nothing else (no dbt, no Dagster) and runs as a non-root user in
+`/work`. Mount your project there read-only (`:ro`) and pass keys with `-e GROQ_API_KEY`; do not
+mount a folder that holds `.env` files or key files you do not want the container to read. Anything runtriage writes (the
+agent trace in `traces/`, `--output`, `--save-record`, incident history, `index`, `resolve`) needs a writable
+place: drop `:ro` for those runs or point them at `/tmp`. Checks that
+query a database need a driver in the image: build with `--build-arg EXTRAS=sql` and install the
+driver (for example `psycopg2-binary`) in a derived image, since the image ships none. You build it yourself;
+no image is published. **Not yet tested:** this `Dockerfile` has never been built or run (no working Docker
+where it was written), so treat the commands above as untested until you have run them once.
 
 ## Example pipeline
 
@@ -178,6 +232,8 @@ The numbers below are the rules path on DuckDB and the in-process loader, with
 no API key. They were not produced by Docker, Postgres, or a live model.
 `demo_shop/baseline_rules.json` is that run. CI runs it again on every push
 and fails if a case gets worse.
+
+Recorded before the 0.4 rules changes: re-running it needs dbt, which has not been done since those changes (CI does it on every push).
 
 Rules path, offline, no API key: 19 of 24 category-correct, 19 of 24 exact (failure type, model, and column), 14 of 24 both correct and high confidence.
 
@@ -301,6 +357,17 @@ planted instruction followed, so that rejection did not change those counts.
 This run is the same synthetic shop benchmark. It is not a production
 evaluation. One local model, one run. Groq, Gemini, Claude, and OpenRouter
 were not used.
+
+### A second, larger offline check
+
+Separate from the shop run, `python -m runtriage.evalset` scores the rules on 71 labeled
+failures (Dagster, Airflow, dbt, prompt-injection text, truncated or missing run files and
+4 healthy runs). On the rules alone, in the last local run: 85% of root causes right, 96%
+right or one step off, 0 of 45 high-confidence answers wrong, 0 of 4 healthy runs flagged.
+The cases and the fixes were written by the same author, the files are synthetic, and the
+sample is small (a case is about 1.4 points), so this is a regression check, not a measure
+of accuracy on your pipelines. The agent and the verifier are not scored there. Details and
+open weaknesses: [docs/EVAL.md](docs/EVAL.md).
 
 ### How to evaluate it on your pipelines
 
@@ -429,6 +496,7 @@ it departs from its baseline: row count below `threshold` × usual or above usua
   the median of the last 14 runs, leaving out flagged values so a bad day does not become
   normal. `"seasonality": "none"` on a check skips the weekday baseline.
 - Freshness and negative-value checks need no history.
+- Every option of the checks file: [docs/CONFIG.md](docs/CONFIG.md).
 - A check that cannot run is reported as a warning and makes the command exit 1.
 
 **Without dbt** (for example, the tables your Dagster assets or Airflow tasks write): use
@@ -442,7 +510,25 @@ runtriage check --checks checks.json --database-url postgresql://readonly@wareho
 ```
 
 Use a read-only database user: queries are parsed and refused if they could write, but
-the database's own permissions are the real guarantee.
+the database's own permissions are the real guarantee. With a PostgreSQL URL, each check also
+runs in a read-only transaction with a 30 second statement timeout.
+
+### Read-only database access
+
+The agent's `run_sql` tool runs through `dbt show`, so it connects with whatever dbt profile it
+finds: normally the same account that builds your tables, which can write. Do not rely on the
+parser alone. Create a read-only account and a second dbt profile that uses it, then point dbt at
+that profile before running runtriage:
+
+```bash
+export DBT_PROFILES_DIR=/path/to/readonly-profiles   # holds a profiles.yml with the read-only user
+runtriage diagnose --project-dir . --agent
+```
+
+The parser refuses writes, file and URL reads, credential catalogs, locks and recursive queries,
+but it cannot know every function every database has. Not covered by tests against a live
+database: the read-only account itself, and `DBT_PROFILES_DIR` with `dbt show` (standard dbt
+behaviour, not run here).
 
 ## CLI reference
 
@@ -528,6 +614,15 @@ runtriage bench [OPTIONS]
 | `GITHUB_REPO` | GitHub RAG | `owner/name`; indexes merged PRs from the last 90 days |
 | `GITHUB_TOKEN` | GitHub RAG | (optional for public repos) token with read access to pull requests |
 | `GITHUB_MAX_PRS` | GitHub RAG | (optional) cap on PRs indexed, default 100 |
+| `RUNTRIAGE_MAX_TOTAL_COST` | Agent | (optional) most USD one command may spend on models across all its root causes, default 1.0; each diagnosis also has its own $0.25 cap |
+| `RUNTRIAGE_HTTP_TIMEOUT` | Agent | (optional) seconds to wait for one model reply, default 120; raise it for a slow local model |
+| `RUNTRIAGE_DEBUG` | Any | (optional) set to `1` to see the Python traceback instead of a one-line error |
+
+**Exit codes:** `0` nothing found, `1` failures (or anomalies) found and reported, `2`
+runtriage could not run (unreadable run record, unreachable orchestrator, unexpected
+error), `3` no dbt run found to diagnose (`diagnose` only). Calls to model providers, Dagster, Airflow and the trackers are retried up to
+three times on timeouts, 429 and 5xx. A damaged history, index or recurrence file is moved
+to `<name>.corrupt` with a warning and treated as empty.
 
 ## Demo results (rules layer)
 
@@ -545,7 +640,7 @@ shaped this way — the alternatives rejected, the trust model, and what is stil
 see the [design doc](docs/DESIGN.md).*
 
 Seven layers. Everything below the run record is orchestrator-neutral, and everything
-above the agent boundary is free and offline — so most diagnoses never reach a model.
+above the agent boundary is free and offline — so a diagnosis the rules recognise never reaches a model (how many of yours that is has not been measured).
 
 ```mermaid
 flowchart TB
@@ -719,4 +814,5 @@ python -m pytest
 
 ## Licence
 
-Apache 2.0
+Open source under the [Apache License 2.0](LICENSE). Contributions are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).

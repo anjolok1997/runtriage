@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from runtriage import anomalies, cli, report
 from runtriage.anomalies import AnomalyCheck, diagnoses_from_anomalies, run_anomaly_checks
 from runtriage.models import FailureType
@@ -181,3 +183,52 @@ def test_check_command_with_a_database_url(tmp_path, monkeypatch, capsys):
     _sqlite(tmp_path, 50)
     assert cli.main(["check", "--checks", "checks.json", "--database-url", url]) == 1
     assert "check_failed in orders" in capsys.readouterr().out
+
+
+def test_session_guards_postgres_is_read_only_with_timeout():
+    from runtriage.anomalies import session_guards
+
+    guards = session_guards("postgresql", timeout_ms=5000)
+    assert guards == ["SET LOCAL statement_timeout = 5000", "SET TRANSACTION READ ONLY"]
+    assert session_guards("sqlite") == []
+    assert session_guards("snowflake") == []
+
+
+def test_sqlalchemy_path_runs_guards_before_the_query(monkeypatch):
+    """A fake PostgreSQL connection records the order: guards first, then the query. Not a live Postgres."""
+    sqlalchemy = pytest.importorskip("sqlalchemy")
+    from types import SimpleNamespace
+
+    from runtriage import anomalies
+
+    seen = []
+
+    class FakeCon:
+        dialect = SimpleNamespace(name="postgresql")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            seen.append("rollback")
+
+        def execute(self, stmt):
+            seen.append(str(stmt))
+            return [SimpleNamespace(_mapping={"n": 1})]
+
+    monkeypatch.setattr(sqlalchemy, "create_engine", lambda url: SimpleNamespace(connect=FakeCon))
+    query = anomalies.sql_query("postgresql://ro@host/db")
+    assert query("select count(*) as n from orders") == [{"n": 1}]
+    assert seen == ["SET LOCAL statement_timeout = 30000", "SET TRANSACTION READ ONLY",
+                    "select count(*) as n from orders", "rollback"]
+
+
+def test_sqlalchemy_path_still_refuses_writes_and_reads(tmp_path):
+    pytest.importorskip("sqlalchemy")
+    from runtriage import anomalies
+    from runtriage.guardrails import GuardrailError
+
+    query = anomalies.sql_query(f"sqlite+pysqlite:///{tmp_path / 'x.db'}")
+    assert query("select 1 as n") == [{"n": 1}]
+    with pytest.raises(GuardrailError):
+        query("drop table t")

@@ -33,14 +33,19 @@ SKIPPED = {"skipped", "upstream_failed"}
 def context_from_record(record: dict[str, Any], project_dir: str = ".") -> RunContext:
     if record.get("format") != FORMAT:
         raise ValueError(f"Unsupported run record format: {record.get('format')!r} (expected {FORMAT})")
+    steps = record.get("steps") or []
+    if not isinstance(steps, list):
+        raise ValueError(f"Run record: 'steps' must be a list, not {type(steps).__name__}")
     ctx = RunContext(project_dir=project_dir, source=record.get("source", "unknown"), run_id=record.get("run_id"))
-    for step in record.get("steps", []):
-        sid, status = step["id"], str(step.get("status", "")).lower()
-        ctx.parents[sid] = list(step.get("upstream", []))
+    for n, step in enumerate(steps):
+        if not isinstance(step, dict) or not step.get("id"):
+            raise ValueError(f"Run record: step {n} has no 'id'")
+        sid, status = str(step["id"]), str(step.get("status") or "").lower()
+        ctx.parents[sid] = [str(u) for u in step.get("upstream") or []]
         if status in SKIPPED:
             ctx.skipped.append(sid)
         elif status in FAILED:
-            etype, err = step.get("error_type") or "", step.get("error") or ""
+            etype, err = str(step.get("error_type") or ""), str(step.get("error") or "")
             message = f"{etype}: {err}" if etype and not err.startswith(etype) else err
             ctx.failed.append(FailedNode(
                 unique_id=sid, name=sid, resource_type=step.get("kind", "step"), status="error",
@@ -53,7 +58,13 @@ def context_from_record(record: dict[str, Any], project_dir: str = ".") -> RunCo
 
 def load_record(path: str | Path, project_dir: str | None = None) -> RunContext:
     p = Path(path)
-    return context_from_record(json.loads(p.read_text()), project_dir or str(p.parent))
+    try:
+        record = json.loads(p.read_text())
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{p} is not valid JSON: {e}") from e
+    if not isinstance(record, dict):
+        raise ValueError(f"{p} is not a run record (expected a JSON object)")
+    return context_from_record(record, project_dir or str(p.parent))
 
 
 def write_record(record: dict[str, Any], path: str | Path) -> None:

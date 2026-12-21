@@ -6,6 +6,7 @@ package, `EmbeddingIndex.available` is False and HybridIndex ranks with BM25 alo
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 from pathlib import Path
 from typing import Any
 
@@ -23,11 +24,7 @@ class EmbeddingIndex:
         self.cache_dir = cache_dir
         self._model: Any = None
         self._embeddings: Any = None
-        try:
-            import sentence_transformers  # noqa: F401
-            self._installed = True
-        except ImportError:
-            self._installed = False
+        self._installed = importlib.util.find_spec("sentence_transformers") is not None
         if self._installed and chunks:
             self._load_or_build()
 
